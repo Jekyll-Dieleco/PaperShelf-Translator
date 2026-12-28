@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="application-name" content="paper-shelf-v1">
+<title>论文库 · 阅读与管理</title>
+<link rel="icon" href="/reader/PaperShelf.png">
+<link rel="stylesheet" href="/reader/vendor/pdf_viewer.css">
+<link rel="stylesheet" href="/reader/reader.css?v=2">
+</head>
+<body>
+<main id="library">
+<header class="heading"><div><h1 id="heading">论文库</h1><span id="count">正在读取本机记录…</span></div>
+<div class="actions"><button id="trash">回收站</button><button id="refresh">刷新</button><a class="open" href="/reader/" target="_blank" rel="noopener">独立窗口 ↗</a></div></header>
+<div class="tools"><div id="filters"><button data-kind="all" class="selected">全部</button><button data-kind="ready">已翻译</button><button data-kind="raw">仅原文</button></div><input type="search" id="search" placeholder="搜索论文或版本名称" aria-label="搜索论文或版本名称"><button id="batch">批量管理</button></div>
+<div id="bar" hidden><label><input id="all" type="checkbox">全选筛选结果</label><span id="total"></span><div id="bulk"></div></div>
+<div id="recent" hidden></div>
+<div id="rows"></div>
+</main>
+<main id="duplicates" hidden>
+<header class="heading"><h1>检测到相同论文</h1><button id="leave">返回论文库</button></header>
+<p>原文内容相同，文件名可以不同。请为每份重复文件选择处理方式。</p>
+<div id="choices"></div>
+<div id="decision"><span>覆盖成功后，旧版本可在回收站恢复。</span><button class="primary" id="apply">确认并开始翻译</button></div>
+</main>
+<main id="reader" hidden>
+<div class="line"><button id="back">‹ 论文库</button><strong id="title"></strong><button id="more">管理</button><a id="download" download>下载</a><a id="pop" class="open" target="_blank" rel="noopener">独立窗口 ↗</a><button id="full">全屏</button></div>
+<div class="line toolbar"><div id="versions"></div><div class="nav"><button id="prev" title="上一页（←）">‹</button><input id="number" type="number" min="1" aria-label="页码"><span id="pages"></span><button id="next" title="下一页（→）">›</button></div>
+<div class="zoom"><button id="minus" title="缩小">−</button><button id="fit" title="恢复适应宽度">适宽</button><button id="plus" title="放大">+</button></div></div>
+<div id="viewport" tabindex="0" aria-label="PDF 连续阅读区"></div>
+<div id="status" role="status" hidden></div>
+</main>
+<dialog id="modal"><form method="dialog" id="dialogForm"><header><h2 id="dialogTitle"></h2><button id="close" type="button" aria-label="关闭">×</button></header><div id="content"></div><div id="warning" role="alert"></div><footer id="foot"></footer></form></dialog>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="/reader/reader.js?v=2"></script>
+</body></html>

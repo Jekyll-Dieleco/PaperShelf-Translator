@@ -1,0 +1,8 @@
+{
+  "name": "papershelf-translator",
+  "version": "1.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "devDependencies": { "@resvg/resvg-js": "2.6.2", "pdfjs-dist": "5.4.624" },
+  "scripts": { "icon": "node scripts/icon.cjs" }
+}
