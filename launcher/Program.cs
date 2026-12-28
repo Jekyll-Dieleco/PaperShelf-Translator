@@ -13,8 +13,8 @@ using System.Security.Cryptography;
 
 [assembly: AssemblyTitle("PaperShelf · PDF 论文翻译")]
 [assembly: AssemblyProduct("PaperShelf Translator")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 internal static partial class Program {
@@ -120,7 +120,7 @@ internal static partial class Program {
         string state=Status();
         string text=state.Contains("idle")?"空闲":state.Contains("busy")?"翻译中":"等待服务";
         tray.Text="PaperShelf · "+text+" · 端口 "+port;
-        info.Text="PaperShelf 1.2  ·  "+text+"  ·  PID "+child.Id;
+        info.Text="PaperShelf 1.3  ·  "+text+"  ·  PID "+child.Id;
     }
     static void ControlService(bool restart){
         if(controlling || child==null || child.HasExited)return;
@@ -194,7 +194,7 @@ internal static partial class Program {
                 source=Path.Combine(staging,"runtime.zip");
                 ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
                 using(var web=new WebClient()){
-                    web.Headers[HttpRequestHeader.UserAgent]="PaperShelf/1.2";
+                    web.Headers[HttpRequestHeader.UserAgent]="PaperShelf/1.3";
                     web.DownloadProgressChanged+=(s,e)=>show("正在下载翻译环境  "+e.ProgressPercentage+"%",e.ProgressPercentage/2);
                     web.DownloadFileTaskAsync(new Uri(Url),source).GetAwaiter().GetResult();
                 }

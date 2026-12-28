@@ -36,6 +36,8 @@ PaperShelf Translator 由 [Jekyll-Dieleco](https://github.com/Jekyll-Dieleco) �
 
 ## 版本与对应源码
 
+[v1.3.0 对应源码](https://github.com/Jekyll-Dieleco/PaperShelf-Translator/tree/v1.3.0) 增加 Chrome 原位双语对照、当前阅读页 PDF 原件传递与相邻标签阅读。网页脚本和翻译流由本项目编写，参照 [Chrome 内容脚本](https://developer.chrome.com/docs/extensions/develop/concepts/content-scripts) 和 [跨源请求](https://developer.chrome.com/docs/extensions/develop/concepts/network-requests) 文档。对上游 gui.py 增加单次 PDF 排版选项，PDF 重排和译文生成仍由 PDFMathTranslate-next 与 BabelDOC 实现。
+
 [v1.2.0 对应源码](https://github.com/Jekyll-Dieleco/PaperShelf-Translator/tree/v1.2.0) 增加本项目编写的 Chrome 本机启动接口、托盘控制和网页双语阅读器。修改上游 gui.py 以提供已保存的翻译配置和设置页入口。网页翻译复用 PDFMathTranslate-next 的翻译引擎接口，PDF 翻译沿用原有工作流。浏览器通信实现参考 [Chrome Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)。
 
 [v1.1.0 对应源码](https://github.com/Jekyll-Dieleco/PaperShelf-Translator/tree/v1.1.0) 包含 2026-12-28 对上游 gui.py 的进一步修改，增加逐篇入库、失败隔离、重试与队列停止。阅读器继续使用 PDF.js 渲染，新增高分辨率画布与宽屏模式。[Chrome 扩展](https://github.com/Jekyll-Dieleco/PaperShelf-Translator/tree/v1.1.0/chrome) 由本项目新增，使用原生 Manifest V3 接口，参考 Chrome 的 [activeTab](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab) 和 [可选权限](https://developer.chrome.com/docs/extensions/reference/api/permissions) 文档。扩展和 Windows 启动器使用同一份 PaperShelf SVG 图标。

@@ -27,6 +27,7 @@ if(key){
  const data=await chrome.storage.session.get(key);
  job=data[key];
  for(const item of job?.links||[])add(item);
+ if(job?.message)$('errors').textContent=job.message;
  await chrome.storage.session.remove(key);
  history.replaceState(null,'',location.pathname);
 }
@@ -71,7 +72,7 @@ async function ensure(){
  let response;
  try{response=await chrome.runtime.sendNativeMessage('org.papershelf.launcher',{op:'start'})}
  catch{throw Error('无法唤起程序，请先双击桌面版。'+guidance)}
- if(!response?.ok)throw Error('请先安装并启动 PaperShelf 1.2 或更高版本。');
+ if(!response?.ok)throw Error('请先安装并启动 PaperShelf 1.3 或更高版本。');
  for(let i=0;i<100;i++){
   await wait(600);
   if(await available())return;
@@ -89,9 +90,10 @@ async function inject(tabId,func,...args){
  if(!r||r.result===false)throw Error('工作台连接已失效，请重新导入。');
  return r.result;
 }
-async function workspace(quick=false){
- const tab=quick?(await chrome.windows.create({url:home,type:'popup',width:1280,height:920})).tabs[0]:await chrome.tabs.create({url:home,active:false});
- for(let i=0;i<60;i++){
+async function workspace(){
+ const current=await chrome.tabs.getCurrent();
+ const tab=await chrome.tabs.create({url:home,windowId:current.windowId,index:current.index+1,active:false});
+ for(let i=0;i<100;i++){
   await new Promise(r=>setTimeout(r,350));
   try{
    const ready=await inject(tab.id,async expected=>{
@@ -105,7 +107,7 @@ async function workspace(quick=false){
    if(ready==='old')break;
   }catch{}
  }
- throw Error('工作台连接失败，请先运行 PaperShelf 1.2 或更新版本，再点击导入。');
+ throw Error('工作台连接失败，请先运行 PaperShelf 1.3 或更新版本，再点击导入。');
 }
 async function transfer(tab,file){
  // No background upload endpoint: hand off only to this fresh local tab's file input.
@@ -127,12 +129,70 @@ async function transfer(tab,file){
   },home,chunk,n===0,end===file.size,file.name);
  }
 }
+// Read only the PDF rendered in the original document. A navigation invalidates the document ID.
+async function viewerFile(item,name){
+ if(!item.source)return null;
+ const target={tabId:item.source.tab,documentIds:[item.source.docId]};
+ const id=crypto.randomUUID();
+ async function call(func,...args){
+  const [r]=await chrome.scripting.executeScript({target,func,args});
+  return r.result;
+ }
+ const size=await call(async(raw,key,limit)=>{
+  const url=new URL(raw);
+  if(!['https:','blob:','http:'].includes(url.protocol)||url.origin!==location.origin||url.origin==='null')return 0;
+  if(document.contentType==='application/pdf'&&location.href.split('#')[0]!==url.href)return 0;
+  const response=await fetch(url.href,{cache:'force-cache',credentials:'same-origin',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(45000)});
+  if(!response.ok||response.status===206||Number(response.headers.get('content-length'))>limit)return 0;
+  const blocks=[],reader=response.body.getReader();let size=0;
+  for(;;){
+   const {done,value}=await reader.read();if(done)break;
+   size+=value.byteLength;if(size>limit){await reader.cancel();return 0}blocks.push(value);
+  }
+  const file=new Blob(blocks,{type:'application/pdf'});
+  if(!(await file.slice(0,1024).text()).includes('%PDF-'))return 0;
+  const storage=globalThis.paperPDFs??=new Map();
+  storage.set(key,file);
+  setTimeout(()=>storage.delete(key),180000);
+  return file.size;
+ },item.url,id,limit);
+ if(!size)return null;
+ const blocks=[];
+ for(let start=0;start<size;start+=786432){
+  const encoded=await call((key,start)=>{
+   const file=globalThis.paperPDFs?.get(key);
+   if(!file)return null;
+   return new Promise(resolve=>{
+    const r=new FileReader();
+    r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=()=>resolve(null);
+    r.readAsDataURL(file.slice(start,start+786432));
+    if(start+786432>=file.size)globalThis.paperPDFs.delete(key);
+   });
+  },id,start);
+  if(!encoded)throw Error('PDF 阅读页已关闭，请重新打开原件。');
+  const decoded=atob(encoded),bytes=new Uint8Array(decoded.length);
+  for(let i=0;i<bytes.length;i++)bytes[i]=decoded.charCodeAt(i);
+  blocks.push(bytes);
+ }
+ const file=new File(blocks,name,{type:'application/pdf'});
+ if(file.size!==size)throw Error('原始 PDF 未传输完整。');
+ return file;
+}
 async function fileFor(item){
  if(item.file)return item.file;
  const u=new URL(item.url);
- if(u.protocol!=='https:'||u.username||u.password)throw Error('请使用 HTTPS 的 PDF 直链，或先将 PDF 下载到本地再导入。');
+ if(u.username||u.password)throw Error('链接中不能包含凭据。');
+ const filename=decodeURIComponent(u.pathname.split('/').pop()||'paper').replace(/\.pdf$/i,'').replace(/[^\w.\- \u4e00-\u9fff]/gu,'_').slice(0,90);
+ const name=(filename||'paper')+'.pdf';
+ if(item.source){
+  const original=await viewerFile(item,name).catch(()=>null);
+  if(original)return original;
+ }
+ if(u.protocol==='file:'){
+  if(!await chrome.extension.isAllowedFileSchemeAccess())throw Error('当前未开启本地文件访问。可在 Chrome 扩展详情中允许访问文件网址，或直接把 PDF 拖到此处。');
+ }else if(u.protocol!=='https:')throw Error('无法取得完整原件，请下载 PDF 后拖到此处。');
  const response=await fetch(u.href,{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(60000)});
- if(!response.ok)throw Error('请先下载 PDF 再导入');
+ if(!response.ok||response.status===206)throw Error('无法取得完整原件，请下载后拖到此处。');
  if(Number(response.headers.get('content-length'))>limit)throw Error('文件超过 128 MB');
  const reader=response.body.getReader(),blocks=[];
  let size=0;
@@ -141,8 +201,7 @@ async function fileFor(item){
   size+=value.byteLength;if(size>limit){await reader.cancel();throw Error('文件超过 128 MB')}
   blocks.push(value);
  }
- const filename=decodeURIComponent(u.pathname.split('/').pop()||'paper').replace(/\.pdf$/i,'').replace(/[^\w.\- \u4e00-\u9fff]/gu,'_').slice(0,90);
- return new File(blocks,(filename||'paper')+'.pdf',{type:'application/pdf'});
+ return new File(blocks,name,{type:'application/pdf'});
 }
 $('send').onclick=async()=>{
  if(running)return;
@@ -153,7 +212,7 @@ $('send').onclick=async()=>{
   if(hosts.length&&!await chrome.permissions.request({origins:hosts}))throw Error('未获得所选网站的访问权限，请改用本地 PDF。');
   status('正在连接本机工作台…');
   await ensure();
-  const tab=await workspace(true),sent=[];
+  const tab=await workspace(),sent=[];
   let size=0;
   for(const [i,c] of batch.entries()){
    status('正在载入 '+(i+1)+' / '+batch.length);
@@ -173,8 +232,8 @@ $('send').onclick=async()=>{
  }catch(e){$('errors').textContent=e.message;status('导入未完成。')}
  finally{running=false;update()}
 };
-async function deliver(tab,count,quick){
-  await inject(tab,(expected,count,quick)=>{
+async function deliver(tab,count,quick,page=0){
+  await inject(tab,(expected,count,quick,page)=>{
    const data=globalThis.paperTransfer;
    const input=document.querySelector('#panel .input-file input[type=file]');
    if(location.origin+'/'!==expected||!input||!data||data.listing.files.length!==count)return false;
@@ -182,7 +241,7 @@ async function deliver(tab,count,quick){
     let started=false,watch;
     const finish=id=>{
      if(!/^[a-f0-9]{32}$/.test(id))return;
-     clearInterval(watch);location.replace('/reader/?doc='+id);
+     clearInterval(watch);location.replace('/reader/?doc='+id+(page?'&page='+page:''));
     };
     let checking=false;
     watch=setInterval(async()=>{
@@ -199,12 +258,23 @@ async function deliver(tab,count,quick){
        const result=await fetch('/paper-api/options/'+token).then(r=>r.json());
        const match=result.items[0].matches.find(r=>r.versions.dual||r.versions.mono);
        if(match)finish(match.versions.dual||match.versions.mono);
-       else clearInterval(watch);
+       else if(!started){
+        const next=frame.contentDocument?.querySelector('#apply');
+        if(next&&!next.disabled&&frame.contentDocument.querySelector('#choices input[value="new"]:checked')){
+         started=true;next.click();
+        }
+       }
        return;
       }
       if(!started&&query.has('upload')&&document.querySelector('#panel .input-file')){
        const button=document.querySelector('#start-paper');
-       if(button&&!button.disabled){started=true;button.click()}
+       const plan=document.querySelector('#paper-plan textarea,#paper-plan input');
+       if(button&&!button.disabled&&plan){
+        started=true;
+        plan.value='papershelf-layout';plan.dispatchEvent(new Event('input',{bubbles:true,composed:true}));
+        await new Promise(r=>setTimeout(r,220));
+        if(document.querySelector('#shelf iframe')?.src===frame.src)button.click();
+       }
       }
       if(started&&document.querySelector('.jobs .bad'))clearInterval(watch);
      }finally{checking=false}
@@ -214,42 +284,26 @@ async function deliver(tab,count,quick){
    input.files=data.listing.files;
    input.dispatchEvent(new Event('change',{bubbles:true}));
    delete globalThis.paperTransfer;return true;
-  },home,count,quick);
+  },home,count,quick,page);
 }
 async function translate(){
- $('quick').hidden=false;$('batch').hidden=true;$('again').disabled=true;
- $('what').textContent=job.mode==='pdf'?'正在导入 PDF':'正在准备网页对照翻译';
+ $('quick').hidden=false;$('batch').hidden=true;$('again').disabled=true;$('fallback').disabled=true;
+ $('what').textContent='翻译当前 PDF';
  status('正在连接本机工作台…');
  try{
   await ensure();
-  if(job.mode==='pdf'){
-   status('正在下载当前 PDF…');
-   const file=await fileFor(job);
-   if(!(await file.slice(0,1024).text()).includes('%PDF-'))throw Error('未取得 PDF，请下载后从本地导入。');
-   status('正在打开独立翻译窗口…');
-   const tab=await workspace(true);
-   await transfer(tab,file);await deliver(tab,1,true);
-  }else{
-   const url=home+'reader/article.html';
-   const tab=(await chrome.windows.create({url,type:'popup',width:1250,height:910})).tabs[0];
-   let sent=false;
-   for(let i=0;i<50;i++){
-    await wait(200);
-    try{
-     sent=await inject(tab.id,(expected,payload)=>{
-      if(location.href!==expected||document.documentElement.dataset.paperArticle!=='ready')return null;
-      document.dispatchEvent(new CustomEvent('paper-article',{detail:JSON.stringify(payload)}));return true;
-     },url,job);
-    }catch{}
-    if(sent)break;
-   }
-   if(!sent)throw Error('无法连接网页阅读器，请重试。');
-  }
+  status('正在读取原始 PDF…');
+  const file=await fileFor(job);
+  if(!(await file.slice(0,1024).text()).includes('%PDF-'))throw Error('页面没有返回 PDF 原件，请下载后拖到此处。');
+  status('正在传入原始 PDF，保留版式并生成双语对照…');
+  const tab=await workspace();
+  await transfer(tab,file);await deliver(tab,1,true,job.page||0);
+  await chrome.tabs.update(tab,{active:true});
   window.close();
  }catch(e){
-  $('what').textContent='本次翻译未开始';
-  status(e.message==='Failed to fetch'?'无法直接读取 PDF。请点「改用批量导入」允许访问所选站点，或手动下载后导入。':e.message);
-  $('again').disabled=false;
+  $('what').textContent='尚未开始翻译';
+  status(e.message==='Failed to fetch'?'无法直接取得 PDF。请将原始文件拖到此处，或改用批量导入。':e.message);
+  $('again').disabled=false;$('fallback').disabled=false;
  }
 }
 $('fallback').onclick=()=>{
@@ -257,8 +311,16 @@ $('fallback').onclick=()=>{
  if(job?.url&&job.url.startsWith('https://'))add({url:job.url});
  job=null;
 };
-$('again').onclick=()=>job.mode==='article'||job.mode==='pdf'?translate():navigate(job.mode);
-if(job?.mode==='pdf'||job?.mode==='article')translate();
+$('again').onclick=()=>job.mode==='pdf'?translate():navigate(job.mode);
+$('quick').ondragover=e=>e.preventDefault();
+$('quick').ondrop=e=>{
+ e.preventDefault();
+ const file=e.dataTransfer.files[0];
+ if(job.mode!=='pdf'||$('again').disabled||!file)return;
+ if(file.size>limit||!file.name.toLowerCase().endsWith('.pdf')){status('请拖入 128 MB 以内的 PDF。');return}
+ job={mode:'pdf',file};translate();
+};
+if(job?.mode==='pdf')translate();
 else if(['settings','home','library'].includes(job?.mode)){
  $('quick').hidden=false;$('batch').hidden=true;$('what').textContent='正在打开 PaperShelf';navigate(job.mode);
 }

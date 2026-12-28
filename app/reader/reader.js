@@ -439,7 +439,7 @@ if(upload&&/^[a-f0-9]{32}$/.test(upload)){
 }else{
  await reload();
  if(params.has('resolve'))await resolveDup(params.get('resolve'));
- else if(doc&&find(doc)&&!find(doc).trash)openBook(find(doc),doc);
+ else if(doc&&find(doc)&&!find(doc).trash)openBook(find(doc),doc,Number(params.get('page'))||undefined);
  else if(self!==top){
   const link=new URL(parent.location.href),retryId=link.searchParams.get('retry');
   if(retryId&&retryId.split(',').every(id=>records.some(r=>r.versions.raw===id&&!r.trash))){

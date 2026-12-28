@@ -40,6 +40,17 @@ with TemporaryDirectory() as tmp:
         payload = {"paragraphs": ["line", "A"*1350]}
         assert client.post(endpoint, json=payload).status_code == 403
         assert client.post(endpoint, json=payload, headers={**headers, "Origin": "https://example.org"}).status_code == 403
+        extension = "chrome-extension://" + "a"*32
+        other = "chrome-extension://" + "b"*32
+        paired = {**headers, "Origin": extension, "Sec-Fetch-Site": "cross-site"}
+        assert client.post(endpoint, json=payload, headers=paired).status_code == 403
+        manifest = root.parent / "papershelf-native.json"
+        manifest.write_text(json.dumps({"name":"org.papershelf.launcher","allowed_origins":[extension+"/"]}))
+        assert client.post(endpoint, json=payload, headers=paired).status_code == 200
+        assert client.post(endpoint, json=payload, headers={**paired,"Origin":other}).status_code == 403
+        assert client.post("/paper-api/manage", json={}, headers=paired).status_code == 403
+        manifest.unlink()
+        assert client.post(endpoint, json=payload, headers=paired).status_code == 403
         response = client.post(endpoint, json=payload, headers=headers)
         rows = [json.loads(s) for s in response.text.splitlines()]
         assert rows[0] == {"total": 3, "language": "zh-CN"}

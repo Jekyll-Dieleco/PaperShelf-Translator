@@ -1,13 +1,13 @@
 {
   "manifest_version": 3,
   "name": "PaperShelf · PDF 论文翻译",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "minimum_chrome_version": "116",
-  "description": "点击翻译当前网页或 PDF，在独立窗口对照阅读。右键图标可批量导入。使用桌面版保存的翻译服务。",
-  "action": {"default_title": "翻译当前网页或 PDF · 右键批量导入"},
+  "description": "网页原位逐段对照，PDF 直接传入本机排版翻译并在相邻标签页阅读。右键批量导入。",
+  "action": {"default_title": "原位翻译网页或导入当前 PDF · 右键批量导入"},
   "icons": {"16":"icon16.png","32":"icon32.png","48":"icon48.png","128":"icon128.png"},
   "background": {"service_worker": "worker.js"},
   "permissions": ["activeTab", "scripting", "storage", "contextMenus", "nativeMessaging"],
   "host_permissions": ["http://127.0.0.1/*"],
-  "optional_host_permissions": ["https://*/*"]
+  "optional_host_permissions": ["https://*/*","file:///*"]
 }

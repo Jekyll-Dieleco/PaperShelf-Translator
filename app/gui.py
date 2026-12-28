@@ -1199,6 +1199,13 @@ def batch_error(exc):
 
 async def translate_files(file_type,file_input,link_input,library_decision,*ui_args):
     ui_inputs = build_ui_inputs(*ui_args)
+    # Scoped to the extension's one-click job. Leave stored preferences untouched.
+    quick = library_decision == "papershelf-layout"
+    if quick:
+        ui_inputs.update(page_range="All",page_input="",no_mono=False,no_dual=False,
+                         use_alternating_pages_dual=False,disable_rich_text_translate=False,
+                         only_include_translated_page=False,remove_non_formula_lines=False,
+                         enhance_compatibility=False)
     state = ui_inputs["state"]
     if state.get("running_batch"):
         raise gr.Error("本页已有翻译任务。")
@@ -1276,7 +1283,8 @@ async def translate_files(file_type,file_input,link_input,library_decision,*ui_a
                 with pymupdf.open(original) as check_pdf:
                     if not check_pdf.is_pdf or check_pdf.needs_pass or not check_pdf.page_count:
                         raise ValueError("Invalid or encrypted PDF")
-                options=_build_translate_settings(settings.clone(),original,folder,SaveMode.follow_settings,ui_inputs)
+                mode=SaveMode.never if quick else SaveMode.follow_settings
+                options=_build_translate_settings(settings.clone(),original,folder,mode,ui_inputs)
                 def report(value,desc=""):
                     item["status"]=f"翻译 {min(99,max(0,int(value*100)))}%"
                 item["status"]="翻译中"

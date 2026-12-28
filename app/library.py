@@ -325,6 +325,14 @@ def lookup(uid):
                 if safe(p,DOCS) and key(p)==uid:return p
     raise HTTPException(404)
 
+def paired_extension(origin):
+    # Never grant cross-site access to the catalogue, files or management API.
+    if not re.fullmatch(r'chrome-extension://[a-p]{32}',origin or ''):return False
+    try:
+        host=json.loads((ROOT.parent/'papershelf-native.json').read_text(encoding='utf-8-sig'))
+        return host.get('name')=='org.papershelf.launcher' and host.get('allowed_origins')==[origin+'/']
+    except (OSError,ValueError,AttributeError):return False
+
 def article_parts(paragraphs):
     if not isinstance(paragraphs,list) or not 1<=len(paragraphs)<=500:
         raise HTTPException(400,"网页段落数量异常")
@@ -351,11 +359,13 @@ def install(demo,inbrowser,article_settings=None):
     @app.get('/paper-api/status')
     def status(request:Request):
         local(request)
-        return JSONResponse({'app':'papershelf-v1','version':'1.2.0','state':'busy' if pending else 'idle'},headers={'Cache-Control':'no-store'})
+        return JSONResponse({'app':'papershelf-v1','version':'1.3.0','state':'busy' if pending else 'idle'},headers={'Cache-Control':'no-store'})
 
     @app.post('/paper-api/article')
     async def article(data:dict,request:Request):
-        local(request,True)
+        if not (request.url.hostname=='127.0.0.1' and request.headers.get('x-paper-library')=='local'
+                and paired_extension(request.headers.get('origin'))):
+            local(request,True)
         from anyio import to_thread
         from pdf2zh_next.translator import get_translator
         parts=list(article_parts(data.get('paragraphs')))

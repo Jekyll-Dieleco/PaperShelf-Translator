@@ -1,3 +1,4 @@
+importScripts('stream.js');
 // Inspect only the tab where the user clicked the extension.
 chrome.runtime.onInstalled.addListener(()=>{
  chrome.contextMenus.removeAll(()=>{
@@ -11,69 +12,72 @@ chrome.contextMenus.onClicked.addListener((info,tab)=>route(tab,info.menuItemId,
 chrome.action.onClicked.addListener(tab=>route(tab,'translate'));
 
 async function route(tab,mode,href){
- let item={mode};
  if(mode==='batch')return batch(tab);
- if(mode==='translate'||mode==='link'){
-  const raw=href||tab.url;
-  if(!raw||!/^https?:\/\//i.test(raw)||/^http:\/\/127\.0\.0\.1:7861\//.test(raw))return batch(tab);
-  const u=new URL(raw);
-  if(u.username||u.password)return batch(tab);
-  u.hash='';
-  if(mode==='link'&&u.hostname==='arxiv.org')u.pathname=u.pathname.replace(/^\/abs\//,'/pdf/');
-  const pdf=mode==='link'||/\.pdf(?:$|[?/])/i.test(u.pathname+u.search)||/^\/pdf\//i.test(u.pathname);
-  if(pdf)item={mode:'pdf',url:u.href};
-  else {
-   try{
-    const [{result}]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:extract});
-    if(result.href!==tab.url)return batch(tab);
-    if(result.pdf)item={mode:'pdf',url:u.href};
-    else if(result.paragraphs?.length)item={mode:'article',domain:u.hostname,...result};
-    else return batch(tab);
-    delete item.href;
-   }catch{return batch(tab)}
+ if(!['translate','link'].includes(mode))return openJob({mode},tab);
+ const raw=href||tab.url;
+ if(!raw||raw.startsWith(studio))return batch(tab);
+ let u=new URL(raw),docId,fromViewer=false;
+ if(u.protocol==='chrome-extension:'){
+  const file=u.searchParams.get('file')||u.searchParams.get('url');
+  if(!/^https:\/\//i.test(file||''))return batch(tab);
+  u=new URL(file);fromViewer=true;
+ }
+ if(!['https:','http:','file:','blob:'].includes(u.protocol)||u.username||u.password)return batch(tab);
+ if(mode==='link'&&u.hostname==='arxiv.org')u.pathname=u.pathname.replace(/^\/abs\//,'/pdf/');
+ const looksPDF=/\.pdf(?:$|[?/])/i.test(u.pathname+u.search)||/^\/pdf\//i.test(u.pathname);
+ if(!href&&!fromViewer){
+  let probe;
+  try{
+   const [r]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:inspectDocument});
+   if(r.result?.href!==raw)return;
+   probe=r.result;
+   docId=r.documentId;
+  }catch{}
+  if(probe?.pdf){
+   u=new URL(probe.pdf);
+   fromViewer=true;
+  }else if(!looksPDF&&u.protocol!=='file:'&&u.protocol!=='blob:'){
+   if(!probe)return batch(tab);
+   const [r]=await chrome.scripting.executeScript({target:{tabId:tab.id,documentIds:[docId]},files:['inline.js']});
+   if(r.result==='empty')return openJob({mode:'batch',message:'没有找到可翻译的正文。可以先选中文字，再点击图标。'},tab);
+   return;
   }
  }
- await openJob(item);
+ if(u.username||u.password||!['http:','https:','file:','blob:'].includes(u.protocol))return batch(tab);
+ const page=Number(new URLSearchParams(u.hash.slice(1)).get('page'))||Number(new URLSearchParams(new URL(raw).hash.slice(1)).get('page'));
+ u.hash='';
+ return openJob({mode:'pdf',url:u.href,page:Number.isSafeInteger(page)&&page>0?page:0,
+  source:fromViewer&&docId?{tab:tab.id,docId}:null},tab);
 }
-function extract(){
+function inspectDocument(){
  const href=location.href;
- if(document.contentType==='application/pdf')return {pdf:true,href};
- const body=document.querySelector('article,main,[role="main"]')||document.body;
- const focused=document.activeElement;
- if(focused?.matches('input,textarea,[contenteditable=true]'))return {href};
- const selected=window.getSelection()?.toString().trim();
- const raw=[];
- if(selected)raw.push(selected);
- else{
-  const hidden='nav,header nav,footer,aside,form,script,style,noscript,button,input,textarea,select,[contenteditable],[hidden],[aria-hidden=true],[role="navigation"],[role="dialog"]';
-  const walker=document.createTreeWalker(body,NodeFilter.SHOW_TEXT);
-  let prev='',size=0;
-  while(walker.nextNode()){
-   const n=walker.currentNode,el=n.parentElement,t=n.textContent;
-   if(!t.trim()||!el||el.closest(hidden)||!el.getClientRects().length||getComputedStyle(el).visibility!=='visible')continue;
-   if(el.checkVisibility&&!el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))continue;
-   const block=el.closest('p,div,li,section,td,th,h1,h2,h3,h4,h5,h6,blockquote,pre,figcaption')||body;
-   if(prev===block)raw[raw.length-1]+=' '+t;else raw.push(t);
-   prev=block;size+=t.length;
-   if(size>100000||raw.length>700)break;
+ if(document.contentType==='application/pdf')return {href,pdf:href};
+ for(const pdf of document.querySelectorAll('embed[type="application/pdf"],object[type="application/pdf"],iframe[src],embed[src],object[data]')){
+  const raw=pdf.getAttribute('src')||pdf.getAttribute('data');
+  if(pdf.type!=='application/pdf'&&!/^blob:|\.pdf(?:$|[?#/])|\/(?:pdf|stampPDF)\/|getPDF[./?]|viewer\.html\?[^#]*file=/i.test(raw))continue;
+  const rect=pdf.getBoundingClientRect();
+  if(raw&&rect.width>=innerWidth*.45&&rect.height>=Math.min(360,innerHeight*.45)&&getComputedStyle(pdf).visibility==='visible'){
+   try{
+    let file=new URL(raw,location.href);
+    if(/viewer\.html$/i.test(file.pathname)&&file.searchParams.has('file'))file=new URL(file.searchParams.get('file'),file);
+    if(['https:','blob:'].includes(file.protocol))return {href,pdf:file.href};
+   }catch{}
   }
  }
- const paragraphs=[];let total=0,limited=false;
- for(const chunk of raw){
-  const t=chunk.replace(/\s+/g,' ').trim();
-  if(!t||!/[\p{L}\p{N}]/u.test(t))continue;
-  if(paragraphs.length===500||total>=80000){limited=true;break}
-  const piece=t.slice(0,80000-total);
-  if(piece.length<t.length)limited=true;
-  paragraphs.push(piece);total+=piece.length;
+ if(/viewer\.html$/i.test(location.pathname)&&document.querySelector('#viewerContainer,.pdfViewer')){
+  const file=new URL(href).searchParams.get('file');
+  if(file)return {href,pdf:new URL(file,href).href};
  }
- return {title:document.title.slice(0,240)||location.hostname,paragraphs,limited,href};
+ return {href};
 }
-async function openJob(item){
+async function openJob(item,tab){
  const k=crypto.randomUUID();
  await chrome.storage.session.set({[k]:item});
- try{await chrome.windows.create({url:chrome.runtime.getURL('import.html#'+k),type:'popup',width:900,height:760})}
- catch(e){await chrome.storage.session.remove(k);throw e}
+ try{
+  const target={url:chrome.runtime.getURL('import.html#'+k)};
+  if(tab?.id>=0)Object.assign(target,{windowId:tab.windowId,index:tab.index+1,openerTabId:tab.id});
+  await chrome.tabs.create(target);
+ }catch(e){await chrome.storage.session.remove(k);throw e}
 }
 async function batch(tab){
  const list=new Map();
@@ -107,5 +111,5 @@ async function batch(tab){
   }});
   for(const entry of result)add(...entry);
  }catch{/* Browser PDF viewers may block script injection. The current URL still works. */}
- await openJob({mode:'batch',links:Array.from(list.values()).slice(0,100)});
+ await openJob({mode:'batch',links:Array.from(list.values()).slice(0,100)},tab);
 }

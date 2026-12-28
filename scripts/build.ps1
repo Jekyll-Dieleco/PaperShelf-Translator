@@ -35,7 +35,7 @@ try{
 $csc="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /win32icon:assets\PaperShelf.ico /resource:dist\overrides.zip,overrides.zip /reference:System.Web.Extensions.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /out:dist\PaperShelf.exe launcher\Program.cs launcher\Chrome.cs
 if($LASTEXITCODE){throw 'Build failed'}
-$extensionFiles=@('manifest.json','worker.js','import.js','import.html','import.css','icon16.png','icon32.png','icon48.png','icon128.png') | ForEach-Object {"chrome\$_"}
+$extensionFiles=@('manifest.json','worker.js','inline.js','stream.js','import.js','import.html','import.css','icon16.png','icon32.png','icon48.png','icon128.png') | ForEach-Object {"chrome\$_"}
 Compress-Archive -LiteralPath ($extensionFiles + @('LICENSE','NOTICE.md')) -DestinationPath .\dist\PaperShelf-Chrome.zip -Force
 $files=Get-Item '.\dist\PaperShelf.exe','.\dist\PaperShelf-Chrome.zip'
 $files | ForEach-Object {
