@@ -2,7 +2,24 @@
 
 # PaperShelf Translator
 
-Windows 本地 PDF 论文翻译与阅读工具。可批量翻译、对照阅读、按原文归组并管理历史版本。基于 PDFMathTranslate-next、BabelDOC 和 PDF.js。
+在 Windows 上批量翻译 PDF 论文，在同一个窗口对照原文和译文，管理不同修订稿与阅读进度。
+
+[下载 Windows 版](https://github.com/Jekyll-Dieleco/PaperShelf-Translator/releases/latest) · [上游与逐文件改动](NOTICE.md) · [AGPL-3.0 许可证](LICENSE)
+
+## 开源来源与 Fork 关系
+
+PaperShelf 是基于 [PDFMathTranslate-next v2.10.2](https://github.com/PDFMathTranslate-next/PDFMathTranslate-next/tree/v2.10.2) 和 [BabelDOC v0.7.1](https://github.com/funstory-ai/BabelDOC/tree/v0.7.1) 的**非官方衍生项目**，由本仓库独立维护。感谢两个项目的作者和贡献者提供翻译流程、文档解析、排版与原始界面。
+
+本仓库从上游 Windows 发行包中的部分源码开始二次开发，自行初始化了 Git 历史，未通过 GitHub 的 Fork 功能创建。这里维护的是修改过的上游文件和新增模块。首次安装时，启动器会取得并校验上游原版运行包，再安装本项目的修改。
+
+| 来源 | 在 PaperShelf 中的作用 |
+|---|---|
+| [PDFMathTranslate-next](https://github.com/PDFMathTranslate-next/PDFMathTranslate-next) | 提供翻译服务接入、任务流程和 Gradio 界面。PaperShelf 改造了操作界面、译后阅读流程和配置存储路径。 |
+| [BabelDOC](https://github.com/funstory-ai/BabelDOC) | 提供 PDF 解析、排版和译文生成。本仓库对该项目的源码改动仅涉及缓存位置。 |
+| [Mozilla PDF.js](https://github.com/mozilla/pdf.js/tree/v5.4.624) | 提供浏览器端 PDF 渲染与文字层。PaperShelf 在此基础上实现连续阅读、缩放、版本切换和页码记忆。 |
+| [PDFMathTranslate 1.x](https://github.com/PDFMathTranslate/PDFMathTranslate) | 上游项目的历史来源，原仓库名为 Byaidu/PDFMathTranslate。这里列为溯源参考。 |
+
+**PaperShelf 新增的部分**包括 [Windows 启动器与托盘菜单](launcher/Program.cs)、[本地论文库与回收站](app/library.py)、[阅读器界面](app/reader/)、[图标](assets/PaperShelf.svg)和[构建脚本](scripts/build.ps1)。本项目不代表上游团队。与这些改动有关的问题请提交到 [本仓库 Issues](https://github.com/Jekyll-Dieleco/PaperShelf-Translator/issues)。
 
 ## 下载与运行
 

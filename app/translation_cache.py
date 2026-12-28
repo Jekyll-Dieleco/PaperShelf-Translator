@@ -1,3 +1,6 @@
+# Modified by PaperShelf on 2026-12-28 for portable translation cache.
+# Upstream: https://github.com/PDFMathTranslate-next/PDFMathTranslate-next/blob/v2.10.2/pdf2zh_next/translator/cache.py
+# AGPL v3.0. See LICENSE and NOTICE.md for attribution.
 import json
 import logging
 from pathlib import Path

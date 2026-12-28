@@ -1,3 +1,6 @@
+# Modified by PaperShelf on 2026-12-28 for portable configuration directory.
+# Upstream: https://github.com/PDFMathTranslate-next/PDFMathTranslate-next/blob/v2.10.2/pdf2zh_next/const.py
+# AGPL v3.0. See LICENSE and NOTICE.md for attribution.
 __version__ = "2.10.2"
 __major_version__ = "2"
 __config_file_version__ = "3"

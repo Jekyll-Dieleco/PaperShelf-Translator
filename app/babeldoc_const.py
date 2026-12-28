@@ -1,3 +1,6 @@
+# Modified by PaperShelf on 2026-12-28 for portable resource cache.
+# Upstream: https://github.com/funstory-ai/BabelDOC/blob/v0.7.1/babeldoc/const.py
+# AGPL v3.0. See LICENSE and NOTICE.md for attribution.
 import itertools
 import multiprocessing as mp
 import os
