@@ -1754,7 +1754,7 @@ with gr.Blocks(
         with gr.Row(elem_id="studio-head"):
             gr.HTML('<header class="brand"><img src="/reader/PaperShelf.png" alt="" width="40" height="40"> 论文翻译 <small>PaperShelf · BabelDOC</small></header>')
             btn_main_tab = gr.Button("翻译与阅读",variant="primary",scale=0,min_width=108)
-            btn_settings_tab = gr.Button("翻译设置",variant="secondary",scale=0,min_width=96)
+            btn_settings_tab = gr.Button("翻译设置",variant="secondary",scale=0,min_width=96,elem_id="open-settings")
         with gr.Row(elem_classes=["tab-main-row"]):
             with gr.Column(scale=1):
                 with gr.Group(visible=True,elem_id="studio") as tab_main:
@@ -3573,7 +3573,7 @@ def setup_gui(
         allowed_paths=[str(p) for p in pdf_preview_allowed_paths],
         blocked_paths=[str(library.DB), str(library.ROOT / "data" / "config")],
     )
-    library.install(demo,inbrowser)
+    library.install(demo,inbrowser,lambda: settings.clone().to_settings_model())
 
 
 # For auto-reloading while developing

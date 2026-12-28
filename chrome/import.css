@@ -19,3 +19,4 @@ footer{position:sticky;bottom:12px;box-shadow:0 5px 20px #12383d0c}
 .primary,.primary:hover{padding:11px 19px;background:#07695e;color:white;font-weight:600;border:0}.primary:hover{background:#054f48}
 .note{font-size:13px;padding:0 4px}#errors{color:#9b3929;font-size:13px;white-space:pre-line;max-height:100px;overflow:auto}
 @media(max-width:600px){header span,header #home{display:none}#library{margin-left:auto}section,footer{padding:14px}.primary{flex-shrink:0}}
+#quick{margin-top:32px;padding:36px}#quick p{margin:15px 0 28px;white-space:pre-line;overflow-wrap:anywhere}

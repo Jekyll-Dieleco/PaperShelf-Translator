@@ -1,6 +1,12 @@
 const $=id=>document.getElementById(id);
 const labels={raw:'原文',mono:'译文',dual:'双语对照'};
 const params=new URLSearchParams(location.search);
+if(self!==top && new URL(parent.location.href).searchParams.get('settings')==='1'){
+ const dest=new URL(parent.location.href);
+ dest.searchParams.delete('settings');
+ parent.history.replaceState(null,'',dest);
+ parent.document.querySelector('#open-settings')?.click();
+}
 const vendor='/reader/vendor/';
 const state=k=>{try{return localStorage.getItem('paper.'+k)}catch{return null}};
 const save=(k,v)=>{try{localStorage.setItem('paper.'+k,v)}catch{}};

@@ -325,7 +325,19 @@ def lookup(uid):
                 if safe(p,DOCS) and key(p)==uid:return p
     raise HTTPException(404)
 
-def install(demo,inbrowser):
+def article_parts(paragraphs):
+    if not isinstance(paragraphs,list) or not 1<=len(paragraphs)<=500:
+        raise HTTPException(400,"网页段落数量异常")
+    if not all(isinstance(p,str) and p.strip() for p in paragraphs) or sum(map(len,paragraphs))>80000:
+        raise HTTPException(400,"网页正文过长，请选取部分文字")
+    for i,p in enumerate(paragraphs):
+        while len(p)>1300:
+            end=max(p.rfind(sep,500,1300) for sep in (". ","。","！","？","\n"," "))+1 or 1300
+            yield i,p[:end]
+            p=p[end:]
+        if p.strip():yield i,p
+
+def install(demo,inbrowser,article_settings=None):
     app=demo.app
     with guard:
         recover();refresh()
@@ -339,7 +351,44 @@ def install(demo,inbrowser):
     @app.get('/paper-api/status')
     def status(request:Request):
         local(request)
-        return JSONResponse({'app':'papershelf-v1','version':'1.1.0','state':'busy' if pending else 'idle'},headers={'Cache-Control':'no-store'})
+        return JSONResponse({'app':'papershelf-v1','version':'1.2.0','state':'busy' if pending else 'idle'},headers={'Cache-Control':'no-store'})
+
+    @app.post('/paper-api/article')
+    async def article(data:dict,request:Request):
+        local(request,True)
+        from anyio import to_thread
+        from pdf2zh_next.translator import get_translator
+        parts=list(article_parts(data.get('paragraphs')))
+        def encode(**value):
+            return json.dumps(value,ensure_ascii=False)+'\n'
+        async def stream():
+            handle=secrets.token_hex(16)
+            pending.add(handle)
+            try:
+                try:
+                    options=article_settings()
+                    options.basic.input_files=set()
+                    options.translation.glossaries=None
+                    options.validate_settings()
+                    engine=await to_thread.run_sync(get_translator,options)
+                except Exception:
+                    yield encode(error="请先在翻译设置中选择服务并保存有效的配置。")
+                    return
+                yield encode(total=len(parts),language=options.translation.lang_out)
+                for ix,(index,text) in enumerate(parts):
+                    if await request.is_disconnected():break
+                    try:
+                        value=await to_thread.run_sync(lambda:engine.translate(text,ignore_cache=True))
+                        if not isinstance(value,str) or not value.strip():raise ValueError()
+                    except Exception:
+                        yield encode(error="该段翻译失败，请检查翻译设置、网络或服务额度，再继续。")
+                        return
+                    last=ix+1==len(parts) or parts[ix+1][0]!=index
+                    yield encode(index=index,text=value.strip(),last=last)
+                yield encode(done=True)
+            finally:
+                pending.discard(handle)
+        return StreamingResponse(stream(),media_type='application/x-ndjson',headers={'Cache-Control':'no-store'})
     @app.get('/paper-api/options/{token}')
     def options(token:str,request:Request):
         local(request)

@@ -27,7 +27,7 @@ PaperShelf 是基于 [PDFMathTranslate-next v2.10.2](https://github.com/PDFMathT
 2. 把 EXE 放在单独的可写短路径目录，预留至少 3 GB 磁盘空间。首次运行会在旁边建立 `pdf2zh`，请保留这个目录。程序没有数字签名，可用 `Get-FileHash .\PaperShelf.exe` 比对版本页的 SHA-256。
 3. 双击启动。首次使用会询问是否下载约 607 MB 的上游 Windows 翻译环境，并核验 SHA-256。也可以事先把下方指定的离线包放在 EXE 同一目录。
 4. 在「翻译设置」里选择服务，填写自己的凭据，确认源语言和目标语言。把 PDF 拖入左侧，点击「开始翻译」。已完成的文件可在右侧直接翻阅。
-5. 再次启动会复用当前服务。右键系统托盘图标可打开主页、论文库、软件目录或退出。关闭浏览器标签页不会停止服务。
+5. 再次启动会复用当前服务。双击右下角托盘图标打开工作台，右键可查看状态和进程号、进入翻译设置、连接 Chrome、重启服务或完全退出。如果图标被折叠，在任务栏上箭头菜单中查找。关闭浏览器标签页不会停止服务。翻译时请先停止队列或等任务结束再重启、退出。
 
 应用使用 [本机主页](http://127.0.0.1:7861/) 与 [独立论文库](http://127.0.0.1:7861/reader/)。可传入 `--library` 直接打开论文库，或通过 `--port=7864` 为独立的测试安装选用其他端口。不要在多个进程中同时写入同一份资料库。
 
@@ -39,11 +39,13 @@ PaperShelf 是基于 [PDFMathTranslate-next v2.10.2](https://github.com/PDFMathT
 
 ### Chrome 扩展
 
-1. 先运行 PaperShelf 1.1 或更高版本，扩展连接默认端口 7861。下载 [PaperShelf-Chrome.zip](https://github.com/Jekyll-Dieleco/PaperShelf-Translator/releases/latest/download/PaperShelf-Chrome.zip)，解压到长期保留的文件夹。
+1. 先运行 PaperShelf 1.2 或更高版本并保存翻译设置。扩展连接默认端口 7861。下载 [PaperShelf-Chrome.zip](https://github.com/Jekyll-Dieleco/PaperShelf-Translator/releases/latest/download/PaperShelf-Chrome.zip)，解压到长期保留的文件夹。
 2. 用 Chrome 116 或更高版本打开 `chrome://extensions/`，开启开发者模式，点「加载未打包的扩展程序」，选择含 `manifest.json` 的目录。参见 [Chrome 加载指南](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)。
-3. 在论文网页点扩展图标，选取 HTTPS PDF 链接，也可以粘贴 arXiv 地址或选择本地 PDF。点「导入 PaperShelf」，切回工作台检查文件并确认翻译。单篇限 128 MB，每批限 256 MB。
+3. 要在退出后自动唤起，请复制该扩展的 ID，右键桌面版托盘图标，选「连接 Chrome 扩展」并粘贴。只需连接一次。可在同一窗口断开。此设置仅在当前 Windows 用户下注册本机消息主机 `org.papershelf.launcher`，只接受指定扩展的启动请求，不随系统开机启动。
+4. 点击图标直接翻译当前网页可见正文、选中的文字或 HTTPS PDF，在独立窗口阅读。**点击即使用已保存的翻译服务，可能产生费用。** 网页按段对照，支持切换为只看译文、停止、继续与复制。网页不加入论文库，每次最多 500 段或 8 万字符。页面提取会跳过表单、导航等内容，嵌入式阅读器、复杂排版和动态加载内容可能无法完整提取。
+5. PDF 翻译成功后自动入库并切换至独立阅读器。遇到相同原文时优先打开已有译本。要改语言或翻译多个文件，右键扩展图标选「批量导入 PDF」，可粘贴 arXiv 地址或选择本地 PDF。点击导入后在工作台确认翻译。单篇限 128 MB，每批限 256 MB。
 
-扩展仅在点击图标时读取当前页的候选链接。在线下载会请求所选站点的权限，不携带登录凭据。需登录、重定向或无法直接读取的链接，请先手动下载再导入。扩展不保存翻译密钥，也不自动启动翻译。
+扩展在用户主动操作时读取当前页，网页正文经本机服务交给已配置的翻译引擎。请勿对未获准外发的页面使用此功能。PDF 直链下载不携带登录凭据，批量导入在线链接时会请求所选站点的权限。需登录、重定向或无法直接读取的链接，请先手动下载再导入。扩展不保存翻译密钥。
 
 ### 离线安装
 
@@ -93,6 +95,7 @@ Start-Process -FilePath .\PaperShelf.exe -ArgumentList '--prepare --no-browser' 
 $runtime = 'D:\PaperShelf-Test\pdf2zh'
 & "$runtime\runtime\python.exe" -B .\tests\test_library.py $runtime
 & "$runtime\runtime\python.exe" -B .\tests\test_batch.py $runtime
+& "$runtime\runtime\python.exe" -B .\tests\test_article.py $runtime
 ```
 
 测试只在临时目录生成测试 PDF，不调用外部翻译。源码目录 `app/` 是上游可移植运行包的补充和修改文件，安装映射在 `scripts/build.ps1`。详见 [第三方声明](NOTICE.md) 和 [AGPL 授权文本](LICENSE)。

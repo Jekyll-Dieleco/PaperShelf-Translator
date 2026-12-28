@@ -13,11 +13,11 @@ using System.Security.Cryptography;
 
 [assembly: AssemblyTitle("PaperShelf · PDF 论文翻译")]
 [assembly: AssemblyProduct("PaperShelf Translator")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
-internal static class Program {
+internal static partial class Program {
     const string Archive = "pdf2zh-v2.10.2-BabelDOC-v0.7.1-with-assets-win64.zip";
     const string Url = "https://github.com/PDFMathTranslate-next/PDFMathTranslate-next/releases/download/v2.10.2/" + Archive;
     const string Sha = "7ac1811b0f82078a86bcce88e185efff75fc55a3752c7f9c015186e5214b3c0b";
@@ -38,6 +38,9 @@ internal static class Program {
         AppContext.SetSwitch("Switch.System.IO.BlockLongPaths",false);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        if(args.Length>0 && args[0].StartsWith("chrome-extension://")) return NativeStart(args[0]);
+        if(args.Length==1 && args[0].StartsWith("--connect-chrome="))
+            return ConnectChrome(args[0].Substring("--connect-chrome=".Length)) ? 0 : 2;
         silent = Array.IndexOf(args, "--no-browser") >= 0;
         library = Array.IndexOf(args, "--library") >= 0;
         prepare = Array.IndexOf(args, "--prepare") >= 0;
@@ -60,9 +63,13 @@ internal static class Program {
                 menu.Items.Add(info); menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add("翻译与阅读", null, delegate {if(Healthy()) Open(Home);});
                 menu.Items.Add("打开论文库", null, delegate {if(Healthy()) Open(Home+"reader/");});
+                menu.Items.Add("翻译设置", null, delegate {if(Healthy()) Open(Home+"?settings=1");});
+                menu.Items.Add("连接 Chrome 扩展…", null, delegate {ChromeDialog();});
                 menu.Items.Add("打开软件目录", null, delegate {Open(Root);});
                 menu.Items.Add(new ToolStripSeparator());
-                menu.Items.Add("退出 PaperShelf", null, delegate {Stop();});
+                menu.Items.Add("重启翻译服务", null, delegate {ControlService(true);});
+                menu.Items.Add("完全退出 PaperShelf", null, delegate {ControlService(false);});
+                menu.Opening+=delegate {RefreshStatus();};
                 tray = new NotifyIcon {Text=Title, Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath), ContextMenuStrip=menu, Visible=!prepare};
                 tray.DoubleClick += delegate {if(Healthy()) Open(Home);};
                 EnsureInstall();
@@ -71,10 +78,10 @@ internal static class Program {
                 for(int n=0; n<240; n++) {
                     if (child.HasExited) throw new Exception("翻译服务未能启动。请检查端口和安装目录。");
                     if (Healthy()) {
-                        info.Text="PaperShelf · 本机端口 " + port;
+                        RefreshStatus();
                         OpenHome();
-                        var timer = new System.Windows.Forms.Timer {Interval=2000};
-                        timer.Tick += delegate {if(child.HasExited) Application.ExitThread();};
+                        var timer = new System.Windows.Forms.Timer {Interval=3500};
+                        timer.Tick += delegate {if(child.HasExited) Application.ExitThread();else RefreshStatus();};
                         timer.Start();
                         Application.Run();
                         timer.Dispose();
@@ -107,14 +114,35 @@ internal static class Program {
         } catch {return "";}
     }
     static bool Healthy(){return Status().Contains("papershelf-v1");}
-    static void Stop(){
+    static bool controlling;
+    static void RefreshStatus(){
         if(child==null || child.HasExited)return;
-        if(!Status().Contains("idle")){
-            MessageBox.Show("有任务正在处理或服务仍在启动，请稍后再退出。",Title);
-            return;
-        }
-        if(MessageBox.Show("退出后将停止本机阅读和翻译服务。下次双击图标可以重新打开。",Title,MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
-        if(!child.HasExited && Status().Contains("idle")){child.Kill();Application.ExitThread();}
+        string state=Status();
+        string text=state.Contains("idle")?"空闲":state.Contains("busy")?"翻译中":"等待服务";
+        tray.Text="PaperShelf · "+text+" · 端口 "+port;
+        info.Text="PaperShelf 1.2  ·  "+text+"  ·  PID "+child.Id;
+    }
+    static void ControlService(bool restart){
+        if(controlling || child==null || child.HasExited)return;
+        controlling=true;
+        try {
+            if(!Status().Contains("idle")){
+                MessageBox.Show("服务正在启动或任务尚未结束。请先停止队列或等待完成，再重试。",Title);
+                return;
+            }
+            string question=restart?"重启本机翻译服务？重启完成后请刷新已打开的工作台。":
+                "完全退出并停止本机服务？下次可从桌面或已连接的 Chrome 扩展启动。";
+            if(MessageBox.Show(question,Title,MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
+            if(!Status().Contains("idle")){MessageBox.Show("服务状态已改变，请稍后重试。",Title);return;}
+            child.Kill();
+            if(!child.WaitForExit(5000))throw new Exception("服务还未停止，请稍后重试。");
+            if(!restart){Application.ExitThread();return;}
+            var old=child;
+            Start();
+            old.Dispose();
+            RefreshStatus();
+        } catch(Exception ex){MessageBox.Show(ex.Message,Title);}
+        finally{controlling=false;}
     }
     static void Start(){
         var psi=new ProcessStartInfo(Exe,"--gui --ui-lang zh --server-port "+port){
@@ -166,7 +194,7 @@ internal static class Program {
                 source=Path.Combine(staging,"runtime.zip");
                 ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
                 using(var web=new WebClient()){
-                    web.Headers[HttpRequestHeader.UserAgent]="PaperShelf/1.1";
+                    web.Headers[HttpRequestHeader.UserAgent]="PaperShelf/1.2";
                     web.DownloadProgressChanged+=(s,e)=>show("正在下载翻译环境  "+e.ProgressPercentage+"%",e.ProgressPercentage/2);
                     web.DownloadFileTaskAsync(new Uri(Url),source).GetAwaiter().GetResult();
                 }
