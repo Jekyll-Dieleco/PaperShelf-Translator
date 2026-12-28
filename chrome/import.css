@@ -1,0 +1,21 @@
+*{box-sizing:border-box}body{font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif;color:#163444;background:#f1f5f5;margin:0}
+header,main{width:min(820px,94%);margin:auto}
+header,.row,.input,.entry{display:flex;align-items:center;gap:12px}
+header{padding:24px 0 18px;border-bottom:1px solid #d9e3e6}
+header strong{font-size:22px}header span{color:#54727b}
+header #home{margin-left:auto}
+main{padding-bottom:30px}.info{padding:24px 2px 12px}
+h1,h2,p{margin:0}h1{font-size:26px}h2{font-size:17px}p,.entry small{color:#5d757e;font-size:14px}
+button,input{font:inherit}button{color:#11665e;cursor:pointer;padding:7px 13px;border:1px solid #cfdfdf;border-radius:9px;background:white;font-size:14px}button:hover{background:#edf9f7}button:disabled{opacity:.5;cursor:default}
+.row{justify-content:space-between}section,footer{padding:20px 24px;border:1px solid #dbe6e7;background:white;border-radius:16px;margin:12px 0 16px}
+.input{margin-top:14px}.input input{min-width:0;flex:1;border:1px solid #dee7eb;border-radius:8px;padding:9px 12px;font-size:14px}
+.entry{border-bottom:1px solid #edf1f2;padding:10px 0;cursor:pointer}.entry span{flex:1;min-width:0}.entry strong,.entry small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.entry input{accent-color:#09695f;width:17px;height:17px}
+#upload{display:block;text-align:center;border:1.5px dashed #88b7b1;background:#f4faf9;padding:23px 0;border-radius:10px;color:#0a655f;cursor:pointer;margin-top:13px}
+#upload:focus-within{outline:2px solid #08776a}#files{position:absolute;opacity:0;width:1px}
+#links:empty:before{display:block;content:'没有识别到可用的 PDF 链接，可在下方手动添加。';font-size:14px;color:#70818a;margin-top:12px}
+#links,#local{max-height:38vh;overflow:auto}
+footer{position:sticky;bottom:12px;box-shadow:0 5px 20px #12383d0c}
+.primary,.primary:hover{padding:11px 19px;background:#07695e;color:white;font-weight:600;border:0}.primary:hover{background:#054f48}
+.note{font-size:13px;padding:0 4px}#errors{color:#9b3929;font-size:13px;white-space:pre-line;max-height:100px;overflow:auto}
+@media(max-width:600px){header span,header #home{display:none}#library{margin-left:auto}section,footer{padding:14px}.primary{flex-shrink:0}}

@@ -427,7 +427,7 @@ def _prepare_input_file(
 
             for f_in in inputs:
                 # Gradio provides file paths as NamedString or str in temp
-                src_path = Path(f_in.name if hasattr(f_in, "name") else f_in)
+                src_path = Path(f_in if isinstance(f_in, (str, Path)) else f_in.name)
                 # Use original filename without UUID prefix as requested, but avoid collisions
                 dest_name = src_path.name
                 dest_path = _get_unique_dest_path(output_dir, dest_name)
@@ -1136,419 +1136,225 @@ async def _run_translation_task(
 
 
 async def stop_translate_file(state: dict) -> None:
-    """
-    This function stops the translation process.
-
-    Inputs:
-        - state: The state of the translation process
-
-    Returns:- None
-    """
-    if "current_task" not in state or state["current_task"] is None:
-        return
-
-    logger.info(
-        f"Stopping translation for session {state.get('session_id', 'unknown')}"
-    )
-    # Cancel the task
-    try:
-        state["current_task"].cancel()
-        # Wait briefly for cancellation to take effect
-        await asyncio.sleep(0.1)
-    except Exception as e:
-        logger.error(f"Error stopping translation: {e}")
-    finally:
-        state["current_task"] = None
+    state["cancel_batch"] = True
+    task = state.get("current_task")
+    if task is not None and not task.done():
+        task.cancel()
 
 
-async def translate_files(
-    file_type,
-    file_input,
-    link_input,
-    library_decision,
-    *ui_args,
-    progress=None,
-):
-    """
-    This function translates PDF files and yields updates incrementally.
-    """
-    # Ensure there is a progress object
-    if progress is None:
-        progress = gr.Progress()
+def queue_html(items):
+    from html import escape
+    if not items:
+        return ""
+    count = sum(x["status"] == "已入库" for x in items)
+    failed = sum(x["status"] == "失败" for x in items)
+    skip = sum(x["status"].startswith("跳过") for x in items)
+    total = len(items)
+    parts = [f'<div class="jobs"><b>翻译队列 · {total} 篇</b>'
+             f'<small>已完成 {count}　失败 {failed}　跳过 {skip}</small>']
+    for item in items:
+        text = escape(item["status"])
+        label = escape(item["name"])
+        color = {"失败": "bad", "已入库": "ok", "等待": "waiting"}.get(text, "run")
+        parts.append(f'<div class="job {color}"><span title="{label}">{label}</span><em>{text}</em></div>')
+        if item.get("detail"):
+            parts.append(f'<small>{escape(item["detail"])}</small>')
+    return "".join(parts) + "</div>"
 
-    # Build ui_inputs from *args
+
+def make_archives(results, directory):
+    """Export only verified successes, independent of individual library directories."""
+    archives = []
+    for filename, kinds in library.archives.items():
+        entries = [(i, k, Path(value[k])) for i, value in enumerate(results.values(), 1)
+                   for k in kinds if value.get(k)]
+        target = directory / filename
+        if entries:
+            with zipfile.ZipFile(target, "w", allowZip64=True) as z:
+                for i, k, src in entries:
+                    z.write(src, f"{i:03d}/{k}_{src.name}")
+        archives.extend([gr.update(visible=bool(entries)), str(target) if entries else None])
+    return archives
+
+
+def retry_unsuccessful(state):
+    failed = [p for p in state.get("retry_files", []) if Path(p).is_file()]
+    if not failed:
+        raise gr.Error("原文临时文件已失效，请重新上传。")
+    return gr.update(value=failed,visible=True), gr.update(value="File"),gr.update(visible=False)
+
+
+def batch_error(exc):
+    msg = str(exc).lower()
+    if "401" in msg or "403" in msg or "api key" in msg:
+        return "请检查翻译服务和密钥。"
+    if "429" in msg or "rate limit" in msg:
+        return "服务限流，请稍后重试或降低请求速率。"
+    if "timeout" in msg or "connect" in msg:
+        return "连接失败，请检查网络后重试。"
+    if any(x in msg for x in ("pdf", "encrypted", "password", "empty file")):
+        return "请检查原文能否打开、是否加密及页码范围。"
+    return "请检查服务设置、余额或文件格式后重试。"
+
+
+async def translate_files(file_type,file_input,link_input,library_decision,*ui_args):
     ui_inputs = build_ui_inputs(*ui_args)
     state = ui_inputs["state"]
+    if state.get("running_batch"):
+        raise gr.Error("本页已有翻译任务。")
+    sid = uuid.uuid4().hex
+    plan, items = {}, []
+    paths = []
+    state.update(session_id=sid,cancel_batch=False,running_batch=True,retry_files=[],
+                 current_task=None,results={},file_order=[])
+    library.pending.add(sid)
+    directory = library.UPLOAD / "batches" / sid
+    results = state["results"]
+    total_tokens = 0
+    active_task = None
 
-    # Initialize session and output directory
-    session_id = str(uuid.uuid4())
-    state["session_id"] = session_id
-    # Reset results for new translation run, but keep display_map for uploaded files
-    state["results"] = {}
-    state["file_order"] = []
+    def tick():
+        return (*([gr.skip()]*19), queue_html(items), gr.update(visible=False),
+                gr.update(interactive=False), gr.update(interactive=True))
 
-    # Ensure display_map exists (it might have been populated by on_file_upload)
-    if "display_map" not in state:
-        state["display_map"] = {}
-    if "parent_map" not in state:
-        state["parent_map"] = {}
-
-    # Prepare output directory
-    output_dir = Path("pdf2zh_files") / session_id
-    output_dir.mkdir(parents=True, exist_ok=True)
-    pending_mark = output_dir / ".in-progress"
-    pending_mark.touch()
-    library.pending.add(session_id)
-    plan, done = {}, []
-    committed = False
-
-    zip_path = output_dir / "all_translations.zip"
-    zip_mono_path = output_dir / "all_mono_translations.zip"
-    zip_dual_path = output_dir / "all_dual_translations.zip"
-    zip_glossary_path = output_dir / "all_glossaries.zip"
-
-    # Default return values (Hidden/Empty)
-    def get_current_ui_update(preview_file_key=None):
-        """Helper to generate the massive return tuple based on current state"""
-        # Determine choices from display_map
-        # Each task entry selects its best version. The reader handles version switches.
-        choices = []
-        for original in (f.name for f in file_paths):
-            result = state["results"].get(original, {})
-            mode = "dual" if result.get("dual") else "mono" if result.get("mono") else None
-            label = f"{Path(original).stem}_{mode}{Path(original).suffix}" if mode else original
-            choices.append((original, label))
-
-        # Determine values based on the preview_file_key (default to first processed file)
-        current_res = {"mono": None, "dual": None, "glossary": None}
-        preview_path = None
-
-        if preview_file_key:
-            preview_path = state["display_map"].get(preview_file_key)
-            parent_key = state["parent_map"].get(preview_file_key)
-            if parent_key and parent_key in state["results"]:
-                current_res = state["results"][parent_key]
-
-        # Build uploaded files markdown view
-        uploaded_files = state.get("uploaded_files") or []
-        if uploaded_files:
-            uploaded_md = "\n".join(
-                f"{idx + 1}. {name}" for idx, name in enumerate(uploaded_files)
-            )
-            uploaded_view_update = gr.update(value=uploaded_md, visible=True)
-        else:
-            uploaded_view_update = gr.update(value="", visible=False)
-
-        return (
-            current_res["mono"],
-            preview_path,
-            current_res["dual"],
-            current_res["glossary"],
-            gr.update(visible=bool(current_res["mono"])),
-            gr.update(visible=bool(current_res["dual"])),
-            gr.update(visible=bool(current_res["glossary"])),
-            gr.update(visible=True, value="正在翻译…"),  # Title
-            gr.update(
-                choices=choices, value=preview_file_key, visible=len(choices)>1
-            ),  # Result Selector
-            gr.update(visible=True),  # Downloads
-            gr.update(visible=False),  # Zip
-            None,
-            gr.update(visible=False),
-            None,
-            gr.update(visible=False),
-            None,
-            gr.update(visible=False),
-            None,
-            uploaded_view_update,
-        )
+    def finish(preview=None, summary="", archives=None):
+        choices = list(results)
+        last = choices[-1] if choices else None
+        res = results.get(last,{})
+        if last:
+            preview = res["dual"] or res["mono"]
+        mono,dual,gloss = (res.get(k) for k in ("mono","dual","glossary"))
+        return (mono,library.frame(preview),dual,gloss,*(gr.update(visible=bool(p)) for p in (mono,dual,gloss)),
+                gr.update(value=summary,visible=bool(summary)),
+                gr.update(choices=choices,value=last,visible=len(choices)>1),
+                gr.update(visible=bool(results)),
+                *(archives or [gr.update(visible=False),None]*4),gr.update(visible=False),
+                queue_html(items),gr.update(visible=bool(state["retry_files"])),
+                gr.update(interactive=True),gr.update(interactive=False))
 
     try:
-        # Step 1: Prepare input files
-        file_paths = _prepare_input_file(
-            file_type, file_input, link_input, output_dir, state
-        )
-        plan, request = library.plan_for(file_paths,library_decision)
+        directory.mkdir(parents=True,exist_ok=False)
+        paths = _prepare_input_file(file_type,file_input,link_input,directory,state)
+        plan, request = library.plan_for(paths,library_decision)
         if request:
-            yield (None,request,None,None,*[gr.update(visible=False) for _ in range(4)],
-                   gr.update(visible=False),gr.update(visible=False),gr.update(visible=False),None,
-                   gr.update(visible=False),None,gr.update(visible=False),None,gr.update(visible=False),None,gr.update(visible=False))
+            yield finish(preview=request)
             return
-        work = []
-        choices_by_path = {}
-        for i,f in enumerate(file_paths):
-            choice = plan.get(i,{})
-            if choice.get('op') == 'skip':
-                f.unlink()
+        seen=set()
+        for i,src in enumerate(paths):
+            choice=plan.get(i,{})
+            name=library.title(choice["name"])+".pdf" if choice.get("name") else src.name
+            fingerprint=library.digest(src)
+            skip=choice.get("op")=="skip"
+            duplicate=fingerprint in seen and not skip
+            if not skip:
+                seen.add(fingerprint)
+            label="跳过" if skip else "跳过重复" if duplicate else "等待"
+            items.append(dict(src=src,name=name,choice=choice,status=label))
+        state.update(display_map={},parent_map={})
+        yield tick()
+        for i,item in enumerate(items):
+            if item["status"]!="等待":
                 continue
-            if choice and choice.get('name') != f.stem:
-                wanted=library.title(choice["name"])
-                target = _get_unique_dest_path(output_dir,wanted+'.pdf')
-                f.rename(target)
-                f=target
-            work.append(f)
-            choices_by_path[f.name]=choice
-        if not work:
-            gr.Info("已跳过所有重复文件。")
-            yield (None,None,None,None,*[gr.update(visible=False) for _ in range(4)],
-                   gr.update(visible=False),gr.update(visible=False),gr.update(visible=False),None,
-                   gr.update(visible=False),None,gr.update(visible=False),None,gr.update(visible=False),None,gr.update(visible=False))
-            return
-        file_paths=work
-        state["display_map"] = {f.name:str(f) for f in file_paths}
-        state["parent_map"] = {f.name:f.name for f in file_paths}
-        total_files = len(file_paths)
-
-        all_token_usage = {
-            "total": 0,
-            "prompt": 0,
-            "cache_hit_prompt": 0,
-            "completion": 0,
-        }
-
-        # Step 2: Iterate and Process each file
-        for idx, file_path in enumerate(file_paths):
-            filename = file_path.name
-            current_file_idx = idx + 1
-            task_prefix = f"[{current_file_idx}/{total_files}] {filename}: "
-
-            logger.info(f"Processing file {current_file_idx}/{total_files}: {filename}")
-
-            # Update display map for the original file being processed (if not already there)
-            state["display_map"][filename] = str(file_path)
-            state["parent_map"][filename] = filename
-
-            # Build translation settings
-            translate_settings = _build_translate_settings(
-                settings.clone(),
-                file_path,
-                output_dir,
-                SaveMode.follow_settings,
-                ui_inputs,
-            )
-
-            # Create task
-            task = asyncio.create_task(
-                _run_translation_task(
-                    translate_settings,
-                    file_path,
-                    state,
-                    progress,
-                    task_prefix=task_prefix,
-                )
-            )
-            state["current_task"] = task
-
-            # Await result
-            mono_path, dual_path, glossary_path, token_usage = await task
-
-            # Store results
-            result_entry = {
-                "original_name": filename,
-                "original_path": str(file_path),
-                "mono": str(mono_path) if mono_path and mono_path.exists() else None,
-                "dual": str(dual_path) if dual_path and dual_path.exists() else None,
-                "glossary": str(glossary_path)
-                if glossary_path and glossary_path.exists()
-                else None,
-                "token_usage": token_usage,
-            }
-            state["results"][filename] = result_entry
-            state["file_order"].append(filename)
-
-            # Update maps for dropdown
-            if result_entry["mono"]:
-                mono_label = f"{Path(filename).stem}_mono{Path(filename).suffix}"
-                state["display_map"][mono_label] = result_entry["mono"]
-                state["parent_map"][mono_label] = filename
-
-            if result_entry["dual"]:
-                dual_label = f"{Path(filename).stem}_dual{Path(filename).suffix}"
-                state["display_map"][dual_label] = result_entry["dual"]
-                state["parent_map"][dual_label] = filename
-
-            # Accumulate tokens
-            if token_usage:
-                for key in ["main", "term"]:
-                    if key in token_usage:
-                        u = token_usage[key]
-                        all_token_usage["total"] += u.get("total", 0)
-                        all_token_usage["prompt"] += u.get("prompt", 0)
-                        all_token_usage["cache_hit_prompt"] += u.get(
-                            "cache_hit_prompt", 0
-                        )
-                        all_token_usage["completion"] += u.get("completion", 0)
-
-            # YIELD UPDATE: Update the UI immediately after this file is done
-            # Select the Dual version of the current file to show progress visually
-            current_preview_label = filename
-            if result_entry["dual"]:
-                current_preview_label = (
-                    f"{Path(filename).stem}_dual{Path(filename).suffix}"
-                )
-            elif result_entry["mono"]:
-                current_preview_label = (
-                    f"{Path(filename).stem}_mono{Path(filename).suffix}"
-                )
-
-            # Generate the intermediate UI update
-            done.append(({"raw":file_path,"mono":Path(result_entry["mono"]) if result_entry["mono"] else None,
-                          "dual":Path(result_entry["dual"]) if result_entry["dual"] else None,
-                          "glossary":Path(result_entry["glossary"]) if result_entry["glossary"] else None},
-                         choices_by_path[filename]))
-
-        # Step 3: Finalize (Create Zips)
-        # All files zip
-        with zipfile.ZipFile(zip_path, "w") as zipf:
-            for _fname, res in state["results"].items():
-                if res["mono"]:
-                    zipf.write(res["mono"], arcname=f"mono_{Path(res['mono']).name}")
-                if res["dual"]:
-                    zipf.write(res["dual"], arcname=f"dual_{Path(res['dual']).name}")
-                if res["glossary"]:
-                    zipf.write(
-                        res["glossary"],
-                        arcname=f"glossary_{Path(res['glossary']).name}",
-                    )
-
-        # Individual Zips
-        has_mono, has_dual, has_glossary = False, False, False
-        with zipfile.ZipFile(zip_mono_path, "w") as zipf:
-            for _fname, res in state["results"].items():
-                if res["mono"]:
-                    zipf.write(res["mono"], arcname=f"mono_{Path(res['mono']).name}")
-                    has_mono = True
-
-        with zipfile.ZipFile(zip_dual_path, "w") as zipf:
-            for _fname, res in state["results"].items():
-                if res["dual"]:
-                    zipf.write(res["dual"], arcname=f"dual_{Path(res['dual']).name}")
-                    has_dual = True
-
-        with zipfile.ZipFile(zip_glossary_path, "w") as zipf:
-            for _fname, res in state["results"].items():
-                if res["glossary"]:
-                    zipf.write(
-                        res["glossary"],
-                        arcname=f"glossary_{Path(res['glossary']).name}",
-                    )
-                    has_glossary = True
-
-        library.commit(done)
-        committed=True
-        pending_mark.unlink(missing_ok=True)
-        progress(1.0, desc=_("All translations complete!"))
-
-        # Final UI State
-        token_info = f"\n\n本次用量 {all_token_usage['total']:,} tokens"
-        # Determine final preview (last file processed or first)
-        last_file_key = state["file_order"][-1] if state["file_order"] else None
-        final_preview_label = None
-
-        if last_file_key:
-            res = state["results"][last_file_key]
-            final_preview_label = last_file_key
-            if res["dual"]:
-                final_preview_label = (
-                    f"{Path(last_file_key).stem}_dual{Path(last_file_key).suffix}"
-                )
-            elif res["mono"]:
-                final_preview_label = (
-                    f"{Path(last_file_key).stem}_mono{Path(last_file_key).suffix}"
-                )
-
-        # Get the base tuple
-        (
-            final_mono,
-            final_preview_path,
-            final_dual,
-            final_glossary,
-            vis_mono,
-            vis_dual,
-            vis_glossary,
-            _u1,
-            selector_update,
-            selector_vis,
-            _u2,
-            _u3,
-            _u4,
-            _u5,
-            _u6,
-            _u7,
-            _u8,
-            _u9,
-            uploaded_view_update,
-        ) = get_current_ui_update(final_preview_label)
-
-        # After successful translation of all files, clear uploaded files for next batch
-        if "uploaded_files" in state:
-            state["uploaded_files"] = []
-            uploaded_view_update = gr.update(value="", visible=False)
-
-        # Yield Final Result with Zips visible
-        yield (
-            final_mono,
-            final_preview_path,
-            final_dual,
-            final_glossary,
-            vis_mono,
-            vis_dual,
-            vis_glossary,
-            gr.update(visible=True,value=f"翻译完成{token_info}"),  # Title updated
-            selector_update,
-            selector_vis,
-            gr.update(visible=True),
-            str(zip_path),  # Zip
-            gr.update(visible=has_mono),
-            str(zip_mono_path) if has_mono else None,
-            gr.update(visible=has_dual),
-            str(zip_dual_path) if has_dual else None,
-            gr.update(visible=has_glossary),
-            str(zip_glossary_path) if has_glossary else None,
-            uploaded_view_update,
-        )
-
-    except asyncio.CancelledError:
-        gr.Info(_("Translation cancelled"))
-        state["uploaded_files"] = []
-        yield (
-            None,
-            None,
-            None,
-            None,
-            gr.update(visible=False),
-            gr.update(visible=False),
-            gr.update(visible=False),
-            gr.update(visible=False),
-            gr.update(choices=[], value=None, visible=False),
-            gr.update(visible=False),
-            gr.update(visible=False),
-            None,
-            gr.update(visible=False),
-            None,
-            gr.update(visible=False),
-            None,
-            gr.update(visible=False),
-            None,
-            gr.update(value="", visible=False),
-        )
-    except Exception as e:
-        logger.exception(f"Error in translate_files: {e}")
-        raise gr.Error(f"Translation failed: {e}") from e
+            if state["cancel_batch"]:
+                break
+            item["status"]="准备中"
+            yield tick()
+            if state["cancel_batch"]:
+                item["status"]="已取消"
+                break
+            # The library lock and marker apply to this paper alone.
+            folder=library.DOCS/str(uuid.uuid4())
+            folder.mkdir(parents=True,exist_ok=False)
+            marker=folder/".in-progress"
+            marker.touch()
+            library.pending.add(folder.name)
+            published=False
+            try:
+                original=folder/item["name"]
+                shutil.copyfile(item["src"],original)
+                import pymupdf
+                with pymupdf.open(original) as check_pdf:
+                    if not check_pdf.is_pdf or check_pdf.needs_pass or not check_pdf.page_count:
+                        raise ValueError("Invalid or encrypted PDF")
+                options=_build_translate_settings(settings.clone(),original,folder,SaveMode.follow_settings,ui_inputs)
+                def report(value,desc=""):
+                    item["status"]=f"翻译 {min(99,max(0,int(value*100)))}%"
+                item["status"]="翻译中"
+                active_task=asyncio.create_task(_run_translation_task(
+                    options,original,state,report,task_prefix=f"[{i+1}/{len(items)}] "))
+                state["current_task"]=active_task
+                last_status=None
+                while not active_task.done():
+                    if last_status!=item["status"]:
+                        last_status=item["status"]
+                        yield tick()
+                    await asyncio.wait([active_task],timeout=0.4)
+                mono,dual,gloss,usage=await active_task
+                files={"raw":original,"mono":mono,"dual":dual,"glossary":gloss}
+                files={k:Path(v).resolve() for k,v in files.items() if v and Path(v).is_file()}
+                if any(p.parent!=folder.resolve() for p in files.values()):
+                    raise ValueError("Unexpected PDF output location")
+                library.commit([(files,item["choice"])])
+                published=True
+                item["status"]="已入库"
+                label=f"{i+1}. {item['name']}" if len(items)>1 else item["name"]
+                res={k:str(files[k]) if k in files else None for k in ("mono","dual","glossary")}
+                results[label]=res
+                state["display_map"][label]=res["dual"] or res["mono"]
+                state["parent_map"][label]=label
+                state["file_order"].append(label)
+                total_tokens+=sum((usage or {}).get(k,{}).get("total",0) or 0 for k in ("main","term"))
+            except asyncio.CancelledError:
+                item["status"]="已取消"
+                if not state.get("cancel_batch"):
+                    raise
+                break
+            except Exception as exc:
+                if not published:
+                    item.update(status="失败",detail=batch_error(exc))
+                logger.warning("Batch item %s ended with %s",i+1,type(exc).__name__)
+            finally:
+                if active_task is not None and not active_task.done():
+                    active_task.cancel()
+                    await asyncio.gather(active_task,return_exceptions=True)
+                state["current_task"]=active_task=None
+                library.pending.discard(folder.name)
+                if published:
+                    marker.unlink(missing_ok=True)
+                elif folder.resolve().parent==library.DOCS and marker.is_file() and not folder.is_symlink():
+                    # Only remove the newly created worker copy, never the input.
+                    shutil.rmtree(folder,ignore_errors=True)
+            yield tick()
+        for item in items:
+            if item["status"]=="等待":
+                item["status"]="未执行"
+            if item["status"] in ("失败","已取消","未执行"):
+                state["retry_files"].append(str(item["src"]))
+        state["uploaded_files"]=[]
+        archives=None
+        if results:
+            try:
+                archives=make_archives(results,directory)
+            except OSError:
+                gr.Warning("已入库，压缩包生成失败。请在论文库批量下载。")
+        yield finish(summary=f"已保存 {len(results)} 篇 · 本次用量 {total_tokens:,} tokens",archives=archives)
+    except Exception:
+        yield finish()
+        raise
     finally:
-        state["current_task"] = None
+        state["running_batch"]=False
+        # Discard only our staging copies. Failed items remain available for retry.
+        for src in paths:
+            if src.parent == directory and str(src) not in state["retry_files"]:
+                try:
+                    src.unlink(missing_ok=True)
+                except OSError:
+                    logger.warning("Could not clear one staged input")
         with library.guard:
-            library.pending.discard(session_id)
+            library.pending.discard(sid)
             for choice in (plan or {}).values():
-                if choice.get('op')=='replace': library.busy.discard(choice['id'])
-        if not committed and not done and not state.get("results") and pending_mark.exists():
-            # Only this freshly allocated staging directory can be discarded.
-            if output_dir.resolve().parent==library.DOCS and output_dir.name==session_id:
-                for item in output_dir.iterdir():
-                    if item.is_file() and not item.is_symlink() and (item.suffix.lower()=='.pdf' or item==pending_mark):
-                        item.unlink(missing_ok=True)
-                if not any(output_dir.iterdir()): output_dir.rmdir()
-
+                if choice.get("op")=="replace":
+                    library.busy.discard(choice["id"])
 
 def swap_languages(lang_from_value, lang_to_value):
     """
@@ -1702,7 +1508,7 @@ def on_file_clear(_files, state):
         selector_update,
         state,
         uploaded_view_update,
-        None,  # Clear preview
+        library.frame(),  # Clear preview
         None,  # Clear mono download
         None,  # Clear dual download
         None,  # Clear glossary download
@@ -1815,7 +1621,7 @@ def on_file_input_change(files, state, selected_label):
         selector_update,
         state,
         uploaded_view_update,
-        library.on_selection(files, preview_path),  # preview
+        library.frame(library.on_selection(files, preview_path)),  # preview
         mono_path,
         dual_path,
         glossary_path,
@@ -1962,7 +1768,7 @@ with gr.Blocks(
                                 value="File",
                             )
                             file_input = gr.File(
-                                label="上传论文 · 支持多选",
+                                label="批量上传 · 可多选或拖入 PDF",
                                 file_count="multiple",
                                 file_types=[".pdf", ".PDF"],
                                 type="filepath",
@@ -2012,11 +1818,13 @@ with gr.Blocks(
                                     elem_classes=["action-btn", "action-btn-primary"],
                                 )
                                 cancel_btn = gr.Button(
-                                    "取消",
+                                    "停止队列", interactive=False,
                                     variant="secondary", scale=1, min_width=70,
                                     elem_classes=["action-btn", "action-btn-secondary"],
                                 )
 
+                            queue_panel = gr.HTML(value="", elem_id="batch-progress", padding=False)
+                            retry_queue = gr.Button("重新载入未完成项", visible=False, variant="secondary")
                             gr.HTML('<p class="note">同一篇论文会自动归组，完成后优先打开双语版。翻译文本将发送至所选翻译服务。</p>')
                             with gr.Accordion("本次下载与用量", open=False, visible=False) as downloads:
                                 # 主界面左侧保留翻译按钮和已翻译下载区
@@ -2055,7 +1863,6 @@ with gr.Blocks(
                             # 预览区域上方已经有“## Preview”标题，这里关闭组件自带 label，
                             # 避免 Gradio 的标签卡片在布局调整后漂到左侧中间
                             preview = gr.HTML(value=library.frame(),elem_id="shelf",padding=False)
-                            preview.postprocess = library.frame
 
                 # 其余高级配置都移动到设置页
                 with gr.Group(visible=False, elem_classes=["settings-container"]) as tab_settings:
@@ -3016,14 +2823,20 @@ with gr.Blocks(
         )
 
         def restore_source(value):
-            fid=str(value).split(":")[0]
+            fids=list(dict.fromkeys(str(value).split(":")[0].split(",")))
             rows=library.read()
-            if not any(not r['trash'] and r['keys'].get('raw')==fid for r in rows.values()):
+            valid={r['keys'].get('raw') for r in rows.values() if not r['trash']}
+            if not fids or any(fid not in valid for fid in fids):
                 raise gr.Error("原文不可用，请刷新论文库")
-            raw=library.lookup(fid)
-            return gr.update(value=[str(raw)],visible=True),gr.update(value="File"),gr.update(visible=False),library.prompt(library.duplicates([raw])),"",gr.update(visible=False)
+            sources=[library.lookup(fid) for fid in fids]
+            return gr.update(value=[str(p) for p in sources],visible=True),gr.update(value="File"),gr.update(visible=False),library.frame(library.prompt(library.duplicates(sources))),"",gr.update(visible=False)
+
         library_retry.input(restore_source,inputs=[library_retry],outputs=[file_input,file_type,link_input,preview,library_plan,downloads])
-        file_input.change(lambda:(gr.update(visible=False),""),outputs=[downloads,library_plan],queue=False)
+        def prepare_list(files):
+            names=[{"name":Path(str(p)).name,"status":"等待"} for p in files or []]
+            return gr.update(visible=False),"",queue_html(names) if len(names)>1 else "",gr.update(visible=False)
+        file_input.change(prepare_list,inputs=[file_input],outputs=[downloads,library_plan,queue_panel,retry_queue],queue=False)
+        retry_queue.click(retry_unsuccessful,inputs=[state],outputs=[file_input,file_type,link_input])
         file_input.change(
             on_file_input_change,
             inputs=[file_input, state, result_file_selector],
@@ -3291,8 +3104,9 @@ with gr.Blocks(
                 output_file_zip_glossary,  # Visibility
                 output_file_zip_glossary,  # File
                 uploaded_files_view,  # Uploaded files view
+                queue_panel,retry_queue,translate_btn,cancel_btn,
             ],
-            show_progress_on=[preview], trigger_mode="once",
+            show_progress="hidden", trigger_mode="once",
         )
 
         # ADDED: Handle result selector change
@@ -3317,14 +3131,14 @@ with gr.Blocks(
                     gr.update(visible=False), gr.update(visible=False), gr.update(visible=False)
                 )
                 return (
-                    *preview_results,
+                    preview_results[0],library.frame(preview_results[1]),*preview_results[2:],
                     gr.update(choices=choices, value=corrected_label, visible=bool(choices)),  # Fix selector
                 )
             else:
                 # Normal case: selected_label is valid
                 preview_results = update_preview(selected_label, state)
                 return (
-                    *preview_results,
+                    preview_results[0],library.frame(preview_results[1]),*preview_results[2:],
                     gr.update(),  # No change to selector
                 )
 
@@ -3346,7 +3160,7 @@ with gr.Blocks(
         # Cancel button click handler
         cancel_btn.click(
             stop_translate_file,
-            inputs=[state],
+            inputs=[state],queue=False,
         )
 
         # Save button click handler

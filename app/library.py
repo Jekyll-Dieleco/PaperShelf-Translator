@@ -339,7 +339,7 @@ def install(demo,inbrowser):
     @app.get('/paper-api/status')
     def status(request:Request):
         local(request)
-        return JSONResponse({'app':'papershelf-v1','state':'busy' if pending else 'idle'},headers={'Cache-Control':'no-store'})
+        return JSONResponse({'app':'papershelf-v1','version':'1.1.0','state':'busy' if pending else 'idle'},headers={'Cache-Control':'no-store'})
     @app.get('/paper-api/options/{token}')
     def options(token:str,request:Request):
         local(request)

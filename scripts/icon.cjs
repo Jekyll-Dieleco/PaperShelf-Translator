@@ -15,3 +15,4 @@ const chunks=sizes.map((n,i)=>{
 });
 fs.writeFileSync('assets/PaperShelf.ico',Buffer.concat([header,...chunks]));
 fs.writeFileSync('assets/PaperShelf.png',chunks.at(-1));
+for (const size of [16,32,48,128]) fs.writeFileSync('chrome/icon'+size+'.png',chunks[sizes.indexOf(size)]);

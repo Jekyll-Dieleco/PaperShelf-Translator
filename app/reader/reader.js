@@ -72,7 +72,7 @@ async function change(op,ids,extra={}){
   if(!$('reader').hidden){
    const updated=records.find(x=>x.id===current.id&&!x.trash);
    if(updated){current=updated;$('title').textContent=updated.title;$('title').title=updated.title}
-   else{reset();$('reader').hidden=true;$('library').hidden=false;if(top===self)history.replaceState(null,'','/reader/')}
+   else{wide(false);reset();$('reader').hidden=true;$('library').hidden=false;if(top===self)history.replaceState(null,'','/reader/')}
   }
   draw();toast('已'+actions[op]+(ids.length>1?' · '+ids.length+' 个版本':''),op==='trash'?ids:null);
  }catch(e){if(modal.open)throw e;else toast(e.message)}
@@ -158,13 +158,23 @@ function entry(r,group){
  }
  return wrap;
 }
+function translateSelected(ids){
+ const papers=records.filter(r=>ids.includes(r.id)&&r.versions.raw&&!r.trash);
+ if(!papers.length){toast("选中的记录没有可用原文");return}
+ const originals=[...new Set(papers.map(r=>r.versions.raw))].join(',');
+ dialog("批量翻译", "将 "+papers.length+" 篇原文载入翻译队列。"+(ids.length>papers.length?"没有原文的版本会被跳过。":"")+"请在下一步确认版本处理方式和翻译语言。");
+ confirmBtn("载入队列",()=>{
+  if(self===top){window.open('/?retry='+originals,'_blank','noopener');modal.close()}
+  else loadRaw(originals);
+ });
+}
 function countSelected(){
  const ids=[...selected],n=ids.length;
  $('total').textContent='已选 '+n+' / '+filtered.length;
  $('all').checked=n>0&&n===filtered.length;$('all').indeterminate=n>0&&n<filtered.length;
  $('bulk').replaceChildren();
- const ops=trash?[['恢复',()=>verify('restore',ids)],['永久删除',()=>verify('purge',ids)]]:[['批量下载',()=>exportZip(ids)],['移入回收站',()=>verify('trash',ids)]];
- for(const [text,fn] of ops){const b=button(text,fn,text==='恢复'||text==='批量下载'?'primary':'red');b.disabled=n===0;$('bulk').append(b)}
+ const ops=trash?[['恢复',()=>verify('restore',ids)],['永久删除',()=>verify('purge',ids)]]:[['批量翻译',()=>translateSelected(ids)],['批量下载',()=>exportZip(ids)],['移入回收站',()=>verify('trash',ids)]];
+ for(const [text,fn] of ops){const b=button(text,fn,text==='恢复'||text==='批量翻译'?'primary':'red');b.disabled=n===0;$('bulk').append(b)}
 }
 function draw(){
  const q=$('search').value.trim().toLowerCase(),last=state('last'),prev=find(last);
@@ -210,12 +220,19 @@ async function resolveDup(token){
  if(!res.ok){toast('选择已过期，请重新上传。');return}
  const {items}=await res.json();$('library').hidden=true;$('duplicates').hidden=false;
  const refs=[];
+ if(items.length>1){
+  const bulk=node('div','actions','');
+  for(const [value,label] of [['new','全部保留新版'],['replace','全部覆盖所选版本'],['skip','全部跳过']]){
+   bulk.append(button(label,()=>{for(const el of $('choices').querySelectorAll('input[value="'+value+'"]'))el.click()}));
+  }
+  $('choices').append(bulk);
+ }
  for(const d of items){
   const s=node('section','',''), sel=node('select','',''),pair=node('div','pair','');
   s.append(node('h3','',d.name),node('p','note','已保存的版本'));
   for(const r of d.matches)sel.add(new Option(r.title+' · '+r.date+' · '+(ready(r)?'已翻译':'仅原文'),r.id));
   const retryId=sessionStorage.getItem('paper.retry');
-  const match=d.matches.find(x=>x.versions.raw===retryId);if(match)sel.value=match.id;
+  const match=d.matches.find(x=>x.versions.raw===retryId?.split(',')[d.i]);if(match)sel.value=match.id;
   const chosen=()=>d.matches.find(x=>x.id===sel.value);
   pair.append(sel,button('直接阅读',()=>{$('duplicates').hidden=true;const r=chosen();openBook(r,preferred(r))}));s.append(pair);
   const f=node('input','','');f.type='text';f.maxLength=110;f.placeholder='另存名称';f.value=chosen().title+' 副本';f.hidden=true;
@@ -250,13 +267,32 @@ async function resolveDup(token){
 }
 $('leave').onclick=()=>{$('duplicates').hidden=true;$('library').hidden=false;reload()};
 
+function releaseCanvas(el){
+ el.wanted=false;
+ el.job?.cancel();
+ const cv=el.querySelector('canvas');
+ if(cv)cv.width=cv.height=0;
+ el.replaceChildren();
+}
+function clearPages(){
+ observer?.disconnect();
+ for(const el of view.children)releaseCanvas(el);
+}
+function wide(on){
+ if(self===top)return;
+ parent.document.body.classList.toggle('read-wide',on);
+ $('wide').textContent=on?'还原':'宽屏';
+}
+$('wide').hidden=self===top;
+$('wide').onclick=()=>wide(!parent.document.body.classList.contains('read-wide'));
+addEventListener('pagehide',()=>wide(false));
 function reset(){
- epoch++;layout++;observer?.disconnect();pdf=null;
+ epoch++;layout++;clearPages();pdf=null;
  if(task)task.destroy().catch(()=>{});task=null;
  view.replaceChildren();status('');
 }
 $('back').onclick=()=>{
- reset();$('library').hidden=false;$('reader').hidden=true;
+ wide(false);reset();$('library').hidden=false;$('reader').hidden=true;
  if(top===self)history.replaceState(null,'','/reader/');
  reload();
 };
@@ -277,12 +313,20 @@ async function renderPage(el,token){
  try{
   const sheet=await pdf.getPage(+el.dataset.n);
   if(token!==layout||!el.wanted)return;
-  const vp=sheet.getViewport({scale}), dpr=Math.min(window.devicePixelRatio||1.5,2,Math.sqrt(14000000/(vp.width*vp.height)));
+  const vp=sheet.getViewport({scale});
+  // Supersample text and line art, including when the preview pane is narrow.
+  // Match the standalone backing resolution before downsampling to CSS pixels.
+  const native=window.devicePixelRatio||1;
+  const wideWidth=self===top?view.clientWidth:Math.max(view.clientWidth,parent.innerWidth);
+  const desired=Math.max(2,native*1.5)*Math.max(1,(wideWidth-24)/Math.max(1,view.clientWidth-24));
+  const dpr=Math.min(desired,Math.sqrt(13000000/(vp.width*vp.height)),8192/Math.max(vp.width,vp.height));
   el.style.width=Math.floor(vp.width)+'px';el.style.height=Math.floor(vp.height)+'px';
   el.style.setProperty('--scale-factor',scale);el.style.setProperty('--total-scale-factor',scale*sheet.userUnit);
   const cv=document.createElement('canvas');cv.width=Math.ceil(vp.width*dpr);cv.height=Math.ceil(vp.height*dpr);
   el.append(cv);
-  const job=sheet.render({canvasContext:cv.getContext('2d'),viewport:vp,transform:[dpr,0,0,dpr,0,0]});
+  const context=cv.getContext('2d',{alpha:false});
+  context.imageSmoothingQuality='high';
+  const job=sheet.render({canvasContext:context,viewport:vp,transform:[cv.width/vp.width,0,0,cv.height/vp.height,0,0]});
   el.job=job;await job.promise;
   if(token!==layout||!el.wanted)return;
   const layer=node('div','textLayer','');el.append(layer);
@@ -298,7 +342,7 @@ async function renderPage(el,token){
 async function arrange(target){
  if(!pdf)return;
  const token=++layout;
- observer?.disconnect();
+ clearPages();
  const first=await pdf.getPage(1);
  if(token!==layout)return;
  const base=first.getViewport({scale:1});
@@ -316,9 +360,9 @@ async function arrange(target){
   for(const e of entries){
    const el=e.target;el.wanted=e.isIntersecting;
    if(el.wanted)renderPage(el,token);
-   else {el.job?.cancel();el.replaceChildren()}
+   else releaseCanvas(el)
   }
- },{root:view,rootMargin:'750px 0px'});
+ },{root:view,rootMargin:'260px 0px'});
  for(const el of view.children)observer.observe(el);
  $('fit').textContent=zoom===1?'适宽':Math.round(zoom*100)+'%';
  go(target);view.scrollLeft=Math.max(0,(w-boxWidth)/2);
@@ -372,10 +416,16 @@ $('full').onclick=async()=>{
 };
 document.onfullscreenchange=()=>{$('full').textContent=document.fullscreenElement?'退出全屏':'全屏'};
 document.onkeydown=e=>{
+ if(e.key==='Escape'&&!modal.open&&!document.fullscreenElement)wide(false);
  if(modal.open||!pdf||e.target.tagName==='INPUT'||e.altKey||e.ctrlKey||e.metaKey)return;
  if(['ArrowRight','ArrowLeft','PageDown','PageUp'].includes(e.key)){e.preventDefault();go(page+(['ArrowRight','PageDown'].includes(e.key)?1:-1))}
 };
-let timer;
+let timer,lastDpr=window.devicePixelRatio;
+function watchDensity(){
+ const mq=matchMedia('(resolution: '+window.devicePixelRatio+'dppx)');
+ mq.addEventListener('change',()=>{if(pdf&&lastDpr!==window.devicePixelRatio)arrange(page);lastDpr=window.devicePixelRatio;watchDensity()},{once:true});
+}
+watchDensity();
 new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(()=>{if(pdf&&boxWidth&&view.clientWidth!==boxWidth)arrange(page)},130)}).observe(view);
 const upload=params.get('upload'),doc=params.get('doc');
 if(upload&&/^[a-f0-9]{32}$/.test(upload)){
@@ -386,7 +436,7 @@ if(upload&&/^[a-f0-9]{32}$/.test(upload)){
  else if(doc&&find(doc)&&!find(doc).trash)openBook(find(doc),doc);
  else if(self!==top){
   const link=new URL(parent.location.href),retryId=link.searchParams.get('retry');
-  if(retryId&&records.some(r=>r.versions.raw===retryId&&!r.trash)){
+  if(retryId&&retryId.split(',').every(id=>records.some(r=>r.versions.raw===id&&!r.trash))){
    link.searchParams.delete('retry');parent.history.replaceState(null,'',link.href);
    setTimeout(()=>loadRaw(retryId),1200);
   }

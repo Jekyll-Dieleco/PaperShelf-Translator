@@ -1,0 +1,21 @@
+<!doctype html><html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>导入论文 · PaperShelf</title><link rel="stylesheet" href="import.css"><link rel="icon" href="icon48.png"></head>
+<body>
+<header><img width="46" height="46" src="icon48.png" alt=""><strong>PaperShelf</strong><span>论文翻译</span><button id="home">打开主页 ↗</button><button id="library">论文库 ↗</button></header>
+<main>
+<div class="info"><h1>批量导入论文</h1><p>选好 PDF，发送到本机翻译队列。你可以先预览和查重，再确认翻译。</p></div>
+<section>
+<div class="row"><h2>当前页面</h2><button id="select">全选</button></div>
+<div id="links"></div>
+<div class="input"><input id="url" placeholder="粘贴 HTTPS 直链或 arXiv 论文地址" aria-label="论文链接"><button id="add">添加链接</button></div>
+</section>
+<section>
+<h2>本地 PDF</h2>
+<label id="upload">选择文件或拖入多篇论文<input type="file" id="files" accept=".pdf,application/pdf" multiple></label>
+<div id="local"></div>
+</section>
+<footer><div class="row"><div><b id="count">已选 0 篇</b><p id="status" role="status"></p></div><button class="primary" id="send">导入 PaperShelf</button></div>
+<div id="errors" role="alert"></div></footer>
+<p class="note">请先运行 PaperShelf 1.1 或更高版本。在线下载只请求所选站点的访问权限，不附带登录凭据。需要登录的论文请下载后从本地导入。</p>
+</main><script src="import.js" type="module"></script></body></html>

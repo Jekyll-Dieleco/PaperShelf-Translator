@@ -31,6 +31,20 @@ PaperShelf 是基于 [PDFMathTranslate-next v2.10.2](https://github.com/PDFMathT
 
 应用使用 [本机主页](http://127.0.0.1:7861/) 与 [独立论文库](http://127.0.0.1:7861/reader/)。可传入 `--library` 直接打开论文库，或通过 `--port=7864` 为独立的测试安装选用其他端口。不要在多个进程中同时写入同一份资料库。
 
+### 批量翻译与阅读
+
+把多篇 PDF 一起拖到上传区，或在论文库点「批量管理」并勾选版本，再点「批量翻译」。确认重复项处理方式与翻译设置后启动。队列逐篇运行，同批相同内容只处理一次。每篇成功后立即入库，失败会继续下一篇。运行时请保持工作台页面打开。
+
+「停止队列」保留已完成结果。「重新载入未完成项」只取回失败、取消或尚未执行的文件，检查设置后再点开始。可在「本次下载与用量」下载成功项的 ZIP。右侧预览使用高分辨率画布，点「宽屏」可暂时收起操作区，按 Esc 返回。
+
+### Chrome 扩展
+
+1. 先运行 PaperShelf 1.1 或更高版本，扩展连接默认端口 7861。下载 [PaperShelf-Chrome.zip](https://github.com/Jekyll-Dieleco/PaperShelf-Translator/releases/latest/download/PaperShelf-Chrome.zip)，解压到长期保留的文件夹。
+2. 用 Chrome 116 或更高版本打开 `chrome://extensions/`，开启开发者模式，点「加载未打包的扩展程序」，选择含 `manifest.json` 的目录。参见 [Chrome 加载指南](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)。
+3. 在论文网页点扩展图标，选取 HTTPS PDF 链接，也可以粘贴 arXiv 地址或选择本地 PDF。点「导入 PaperShelf」，切回工作台检查文件并确认翻译。单篇限 128 MB，每批限 256 MB。
+
+扩展仅在点击图标时读取当前页的候选链接。在线下载会请求所选站点的权限，不携带登录凭据。需登录、重定向或无法直接读取的链接，请先手动下载再导入。扩展不保存翻译密钥，也不自动启动翻译。
+
 ### 离线安装
 
 使用 [PDFMathTranslate-next 2.10.2 + BabelDOC 0.7.1 Windows x64 离线包](https://github.com/PDFMathTranslate-next/PDFMathTranslate-next/releases/download/v2.10.2/pdf2zh-v2.10.2-BabelDOC-v0.7.1-with-assets-win64.zip)，文件名保持为 `pdf2zh-v2.10.2-BabelDOC-v0.7.1-with-assets-win64.zip`。预期 SHA-256 为 `7ac1811b0f82078a86bcce88e185efff75fc55a3752c7f9c015186e5214b3c0b`。安装完成后可移走下载包。离线阅读无需翻译 API，使用在线翻译仍需网络和服务凭据。
@@ -65,7 +79,7 @@ PaperShelf 是基于 [PDFMathTranslate-next v2.10.2](https://github.com/PDFMathT
 pwsh -NoProfile -File .\scripts\build.ps1
 ```
 
-构建脚本安装锁定的前端依赖、生成多分辨率图标、打包白名单源码及阅读器资源，使用系统 C# 编译器生成 `dist/PaperShelf.exe` 与 `dist/SHA256SUMS.txt`。构建目录不纳入 Git。发布仅上传 EXE 和校验清单。
+构建脚本安装锁定的前端依赖、生成多分辨率图标、打包白名单源码及阅读器资源，使用系统 C# 编译器生成 `dist/PaperShelf.exe`，同时生成 `dist/PaperShelf-Chrome.zip` 与 `dist/SHA256SUMS.txt`。构建目录不纳入 Git。
 
 将 EXE 放入空的测试目录，准备好离线包。可用下面的命令只安装不启动，再执行隔离测试。
 
@@ -78,6 +92,7 @@ Start-Process -FilePath .\PaperShelf.exe -ArgumentList '--prepare --no-browser' 
 ```powershell
 $runtime = 'D:\PaperShelf-Test\pdf2zh'
 & "$runtime\runtime\python.exe" -B .\tests\test_library.py $runtime
+& "$runtime\runtime\python.exe" -B .\tests\test_batch.py $runtime
 ```
 
 测试只在临时目录生成测试 PDF，不调用外部翻译。源码目录 `app/` 是上游可移植运行包的补充和修改文件，安装映射在 `scripts/build.ps1`。详见 [第三方声明](NOTICE.md) 和 [AGPL 授权文本](LICENSE)。

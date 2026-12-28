@@ -13,8 +13,8 @@ using System.Security.Cryptography;
 
 [assembly: AssemblyTitle("PaperShelf · PDF 论文翻译")]
 [assembly: AssemblyProduct("PaperShelf Translator")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 internal static class Program {
@@ -166,7 +166,7 @@ internal static class Program {
                 source=Path.Combine(staging,"runtime.zip");
                 ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
                 using(var web=new WebClient()){
-                    web.Headers[HttpRequestHeader.UserAgent]="PaperShelf/1.0";
+                    web.Headers[HttpRequestHeader.UserAgent]="PaperShelf/1.1";
                     web.DownloadProgressChanged+=(s,e)=>show("正在下载翻译环境  "+e.ProgressPercentage+"%",e.ProgressPercentage/2);
                     web.DownloadFileTaskAsync(new Uri(Url),source).GetAwaiter().GetResult();
                 }

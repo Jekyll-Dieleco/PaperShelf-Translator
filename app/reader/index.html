@@ -5,7 +5,7 @@
 <title>论文库 · 阅读与管理</title>
 <link rel="icon" href="/reader/PaperShelf.png">
 <link rel="stylesheet" href="/reader/vendor/pdf_viewer.css">
-<link rel="stylesheet" href="/reader/reader.css?v=2">
+<link rel="stylesheet" href="/reader/reader.css?v=110">
 </head>
 <body>
 <main id="library">
@@ -23,7 +23,7 @@
 <div id="decision"><span>覆盖成功后，旧版本可在回收站恢复。</span><button class="primary" id="apply">确认并开始翻译</button></div>
 </main>
 <main id="reader" hidden>
-<div class="line"><button id="back">‹ 论文库</button><strong id="title"></strong><button id="more">管理</button><a id="download" download>下载</a><a id="pop" class="open" target="_blank" rel="noopener">独立窗口 ↗</a><button id="full">全屏</button></div>
+<div class="line"><button id="back">‹ 论文库</button><strong id="title"></strong><button id="more">管理</button><a id="download" download>下载</a><a id="pop" class="open" target="_blank" rel="noopener">独立窗口 ↗</a><button id="wide" hidden>宽屏</button><button id="full">全屏</button></div>
 <div class="line toolbar"><div id="versions"></div><div class="nav"><button id="prev" title="上一页（←）">‹</button><input id="number" type="number" min="1" aria-label="页码"><span id="pages"></span><button id="next" title="下一页（→）">›</button></div>
 <div class="zoom"><button id="minus" title="缩小">−</button><button id="fit" title="恢复适应宽度">适宽</button><button id="plus" title="放大">+</button></div></div>
 <div id="viewport" tabindex="0" aria-label="PDF 连续阅读区"></div>
@@ -31,5 +31,5 @@
 </main>
 <dialog id="modal"><form method="dialog" id="dialogForm"><header><h2 id="dialogTitle"></h2><button id="close" type="button" aria-label="关闭">×</button></header><div id="content"></div><div id="warning" role="alert"></div><footer id="foot"></footer></form></dialog>
 <div id="toast" role="status" hidden></div>
-<script type="module" src="/reader/reader.js?v=2"></script>
+<script type="module" src="/reader/reader.js?v=110"></script>
 </body></html>

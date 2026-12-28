@@ -36,4 +36,6 @@ PaperShelf Translator 由 [Jekyll-Dieleco](https://github.com/Jekyll-Dieleco) �
 
 ## 版本与对应源码
 
+[v1.1.0 对应源码](https://github.com/Jekyll-Dieleco/PaperShelf-Translator/tree/v1.1.0) 包含 2026-12-28 对上游 gui.py 的进一步修改，增加逐篇入库、失败隔离、重试与队列停止。阅读器继续使用 PDF.js 渲染，新增高分辨率画布与宽屏模式。[Chrome 扩展](https://github.com/Jekyll-Dieleco/PaperShelf-Translator/tree/v1.1.0/chrome) 由本项目新增，使用原生 Manifest V3 接口，参考 Chrome 的 [activeTab](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab) 和 [可选权限](https://developer.chrome.com/docs/extensions/reference/api/permissions) 文档。扩展和 Windows 启动器使用同一份 PaperShelf SVG 图标。
+
 [PaperShelf v1.0.0 的源码](https://github.com/Jekyll-Dieleco/PaperShelf-Translator/tree/v1.0.0)及其[构建脚本](https://github.com/Jekyll-Dieleco/PaperShelf-Translator/blob/v1.0.0/scripts/build.ps1)与[首版下载](https://github.com/Jekyll-Dieleco/PaperShelf-Translator/releases/tag/v1.0.0)对应。此后补充的来源说明和源文件注释位于主分支。分发时请保留上游作者、授权与修改声明，并提供相应版本的源代码和构建资料。

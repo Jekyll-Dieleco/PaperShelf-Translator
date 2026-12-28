@@ -39,3 +39,19 @@ footer{display:none!important}
 @media(max-width:525px){#studio-head>div:first-child{min-width:100%!important}.brand{font-size:18px}}
 
 #paper-retry,#paper-plan,.form:has(#paper-plan):not(:has(input:not(#paper-plan input,#paper-retry input),textarea:not(#paper-plan textarea,#paper-retry textarea))){display:none!important}
+
+#batch-progress:empty{display:none}
+#panel .jobs{display:flex;flex-direction:column;gap:6px;padding:12px;background:#f5f9fa;border:1px solid #e3ebed;border-radius:10px;max-height:245px;overflow:auto;color:#183642;font-size:13px}
+#panel .jobs small{font-size:12px;color:#58717a}
+#panel .job{display:flex;gap:10px;align-items:center}
+#panel .job span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1}
+#panel .job em{font-style:normal;font-size:12px;color:#146da0}
+#panel .job.waiting em{color:#647782}
+#panel .job.bad em{color:#b13828}
+#panel .job.ok em{color:#087366}
+#panel:has(#start-paper:disabled) .input-file{pointer-events:none;opacity:.65}
+body.read-wide #panel,body.read-wide #studio-head,body.read-wide #right-pane>.form{display:none!important}
+body.read-wide #workspace-row{display:block!important}
+body.read-wide .gradio-container{padding:0!important;max-width:none!important}
+body.read-wide #right-pane{position:fixed;inset:0;z-index:100;background:white;border:0!important;border-radius:0!important}
+body.read-wide #shelf iframe{height:100dvh!important}
